@@ -618,46 +618,70 @@
                 const { error } = await supabaseClient
                     .from('news')
                     .upsert(mapArticleToRow(art), { onConflict: 'id' });
-                if (error) setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                if (error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                    showToast(`Gagal simpan ke Supabase: ${error.message || 'cek RLS/tabel'}`);
+                } else {
+                    setCloudBadge('live', 'Realtime');
+                }
             } catch (e) {
                 setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                showToast('Koneksi ke Supabase bermasalah');
             }
         }
 
         async function deleteArticleFromCloud(id) {
             if (!isSupabaseReady() || !supabaseClient) return;
             try {
-                await supabaseClient.from('news').delete().eq('id', Number(id));
-            } catch (e) {}
+                const { error } = await supabaseClient.from('news').delete().eq('id', Number(id));
+                if (error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                    showToast(`Gagal hapus di Supabase: ${error.message || 'cek RLS'}`);
+                }
+            } catch (e) {
+                setCloudBadge('warn', 'Sinkronisasi Tertunda');
+            }
         }
 
         async function insertCommentToCloud(articleId, commentObj) {
             if (!isSupabaseReady() || !supabaseClient) return;
             try {
-                await supabaseClient.from('comments').insert({
+                const { error } = await supabaseClient.from('comments').insert({
                     id: Number(commentObj.id || Date.now()),
                     article_id: Number(articleId),
                     author: commentObj.author,
                     body: commentObj.text,
                     time_label: commentObj.time
                 });
-            } catch (e) {}
+                if (error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                    showToast(`Komentar gagal tersimpan ke cloud: ${error.message || 'cek RLS'}`);
+                }
+            } catch (e) {
+                setCloudBadge('warn', 'Sinkronisasi Tertunda');
+            }
         }
 
         async function saveConfigToCloud() {
             if (!isSupabaseReady() || !supabaseClient) return;
             try {
-                await supabaseClient.from('portal_config').upsert({
+                const { error } = await supabaseClient.from('portal_config').upsert({
                     id: 'main',
                     hero_title: portalConfig.heroTitle,
                     hero_subtitle: portalConfig.heroSubtitle,
                     admin_pass: adminPass,
                     updated_at: new Date().toISOString()
                 }, { onConflict: 'id' });
-            } catch (e) {}
+                if (error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                    showToast(`Pengaturan gagal tersimpan ke cloud: ${error.message || 'cek RLS'}`);
+                }
+            } catch (e) {
+                setCloudBadge('warn', 'Sinkronisasi Tertunda');
+            }
         }
 
-        async function fetchCloudSnapshot(seedIfEmpty = false) {
+        async function fetchCloudSnapshot(seedIfEmpty = false, notifyLabel = '') {
             if (!isSupabaseReady() || !supabaseClient) return;
             try {
                 const [newsRes, commentsRes, configRes] = await Promise.all([
@@ -666,7 +690,10 @@
                     supabaseClient.from('portal_config').select('*').eq('id', 'main').maybeSingle()
                 ]);
 
-                if (!newsRes.error && Array.isArray(newsRes.data)) {
+                if (newsRes.error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                    showToast(`Baca berita Supabase gagal: ${newsRes.error.message}`);
+                } else if (Array.isArray(newsRes.data)) {
                     if (newsRes.data.length === 0 && seedIfEmpty && INITIAL_NEWS.length > 0) {
                         await supabaseClient.from('news').upsert(INITIAL_NEWS.map(mapArticleToRow), { onConflict: 'id' });
                         newsList = [...INITIAL_NEWS];
@@ -713,6 +740,11 @@
                 if (!document.getElementById('adminManageList').classList.contains('hidden')) {
                     renderAdminManageList();
                 }
+
+                if (notifyLabel) {
+                    setCloudBadge('live', 'Realtime');
+                    showToast(notifyLabel);
+                }
             } catch (e) {
                 setCloudBadge('warn', 'Mode Lokal');
             }
@@ -732,17 +764,20 @@
             realtimeChannel = supabaseClient
                 .channel('jelajah-okutimur-realtime')
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, () => {
-                    fetchCloudSnapshot(false);
+                    fetchCloudSnapshot(false, 'Sinkronisasi real-time: berita diperbarui');
                 })
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
-                    fetchCloudSnapshot(false);
+                    fetchCloudSnapshot(false, 'Sinkronisasi real-time: komentar baru masuk');
                 })
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, () => {
-                    fetchCloudSnapshot(false);
+                    fetchCloudSnapshot(false, 'Sinkronisasi real-time: pengaturan portal diperbarui');
                 })
                 .subscribe((status) => {
                     if (status === 'SUBSCRIBED') {
                         setCloudBadge('live', 'Realtime');
+                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                        setCloudBadge('warn', 'Realtime Terputus');
+                        showToast('Koneksi Realtime Supabase terputus, cek URL/Key atau Realtime tabel');
                     }
                 });
         }

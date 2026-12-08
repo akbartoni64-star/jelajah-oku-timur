@@ -92,8 +92,8 @@
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
                 </div>
 
-                <span id="cloudStatusBadge" title="Status Koneksi & Sinkronisasi"
-                    class="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                <span id="cloudStatusBadge" onclick="triggerManualSync()" title="Klik untuk sinkronkan sekarang"
+                    class="cursor-pointer hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:ring-1 hover:ring-blue-400 transition">
                     <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
                     <span id="cloudStatusText">Siap</span>
                 </span>
@@ -593,13 +593,29 @@
         let supabaseClient = null;
         let realtimeChannel = null;
         let isFetchingSnapshot = false;
+        let snapshotQueued = false;
         let pollingTimer = null;
         const viewedInSession = new Set();
+        const localMutationUntil = new Map(); // id -> timestamp ms agar tidak tertimpa data basi
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
             heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
         };
+
+        function markLocalMutation(id, holdMs = 6000) {
+            localMutationUntil.set(Number(id), Date.now() + holdMs);
+        }
+
+        function hasFreshLocalMutation(id) {
+            const exp = localMutationUntil.get(Number(id));
+            if (!exp) return false;
+            if (Date.now() > exp) {
+                localMutationUntil.delete(Number(id));
+                return false;
+            }
+            return true;
+        }
 
         function isWebSocketRestrictedEnv() {
             try {
@@ -668,13 +684,22 @@
             } catch (e) {}
         }
 
-        function startCloudPollingFallback(intervalMs = 8000) {
+        function startCloudPollingFallback(intervalMs = 6000) {
             if (pollingTimer || !isSupabaseReady() || !supabaseClient) return;
             pollingTimer = setInterval(() => {
                 if (!document.hidden && navigator.onLine !== false) {
                     fetchCloudSnapshot(false);
                 }
             }, intervalMs);
+        }
+
+        function triggerManualSync() {
+            if (!isSupabaseReady()) {
+                showToast('Mode penyimpanan lokal aktif');
+                return;
+            }
+            setCloudBadge('live', 'Menyinkronkan...');
+            fetchCloudSnapshot(false);
         }
 
         function generateUniqueId() {
@@ -735,6 +760,7 @@
 
         async function upsertArticleToCloud(art) {
             if (!isSupabaseReady() || !supabaseClient) return;
+            markLocalMutation(art.id, 7000);
             try {
                 const { error } = await supabaseClient
                     .from('news')
@@ -742,6 +768,7 @@
                 if (error) {
                     setCloudBadge('warn', 'Sinkronisasi Tertunda');
                 } else {
+                    localMutationUntil.delete(Number(art.id));
                     setCloudBadge('live', 'Realtime');
                 }
             } catch (e) {
@@ -751,10 +778,14 @@
 
         async function deleteArticleFromCloud(id) {
             if (!isSupabaseReady() || !supabaseClient) return;
+            markLocalMutation(id, 7000);
             try {
                 const { error } = await supabaseClient.from('news').delete().eq('id', Number(id));
                 if (error) {
                     setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                } else {
+                    localMutationUntil.delete(Number(id));
+                    setCloudBadge('live', 'Realtime');
                 }
             } catch (e) {}
         }
@@ -793,8 +824,19 @@
             if (currentArticleId) {
                 const activeArt = newsList.find(n => Number(n.id) === Number(currentArticleId));
                 if (activeArt) {
+                    const catBadge = document.getElementById('readerCategory');
+                    if (catBadge) {
+                        catBadge.textContent = activeArt.category || 'Berita';
+                        catBadge.className = `px-3 py-1 rounded-full font-bold text-white ${getCategoryColor(activeArt.category)}`;
+                    }
+                    document.getElementById('readerLocation').textContent = activeArt.location || 'OKU Timur';
+                    document.getElementById('readerDate').textContent = activeArt.date || '';
                     document.getElementById('readerViews').textContent = `${Number(activeArt.views || 0)} kali dibaca`;
                     document.getElementById('readerTitle').textContent = activeArt.title || '';
+                    const img = document.getElementById('readerImage');
+                    if (img && activeArt.image && img.getAttribute('src') !== activeArt.image) {
+                        img.src = activeArt.image;
+                    }
                     document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(activeArt.content || activeArt.summary || '');
                     renderReaderComments(currentArticleId);
                 }
@@ -808,12 +850,14 @@
             if (!payload || !payload.eventType) return;
             if (payload.eventType === 'DELETE' && payload.old) {
                 const delId = Number(payload.old.id);
+                if (hasFreshLocalMutation(delId)) return;
                 newsList = newsList.filter(item => Number(item.id) !== delId);
                 refreshActiveViewsAndLists();
                 return;
             }
             if (payload.new) {
                 const incoming = mapRowToArticle(payload.new);
+                if (hasFreshLocalMutation(incoming.id)) return;
                 const idx = newsList.findIndex(item => Number(item.id) === incoming.id);
                 if (idx !== -1) {
                     newsList[idx] = { ...newsList[idx], ...incoming };
@@ -861,8 +905,52 @@
             refreshActiveViewsAndLists();
         }
 
+        function mergeCloudNewsWithLocalGuards(cloudRows) {
+            const byId = new Map();
+            cloudRows.forEach(row => {
+                const art = mapRowToArticle(row);
+                byId.set(art.id, art);
+            });
+            // Pertahankan mutasi lokal yang baru saja berlangsung beberapa detik terakhir
+            newsList.forEach(localArt => {
+                const lid = Number(localArt.id);
+                if (hasFreshLocalMutation(lid)) {
+                    byId.set(lid, localArt);
+                }
+            });
+            return Array.from(byId.values());
+        }
+
+        async function fetchSingleArticleFast(targetId) {
+            if (!isSupabaseReady() || !supabaseClient || !targetId) return null;
+            try {
+                const { data, error } = await supabaseClient
+                    .from('news')
+                    .select('*')
+                    .eq('id', Number(targetId))
+                    .maybeSingle();
+                if (!error && data) {
+                    const art = mapRowToArticle(data);
+                    const idx = newsList.findIndex(n => Number(n.id) === art.id);
+                    if (idx !== -1) {
+                        newsList[idx] = { ...newsList[idx], ...art };
+                    } else {
+                        newsList.unshift(art);
+                    }
+                    sortNewsDesc();
+                    saveState();
+                    return art;
+                }
+            } catch (e) {}
+            return null;
+        }
+
         async function fetchCloudSnapshot(seedIfEmpty = false) {
-            if (!isSupabaseReady() || !supabaseClient || isFetchingSnapshot) return;
+            if (!isSupabaseReady() || !supabaseClient) return;
+            if (isFetchingSnapshot) {
+                snapshotQueued = true;
+                return;
+            }
             isFetchingSnapshot = true;
             try {
                 const [newsRes, commentsRes, configRes] = await Promise.all([
@@ -876,8 +964,10 @@
                         await supabaseClient.from('news').upsert(INITIAL_NEWS.map(mapArticleToRow), { onConflict: 'id' });
                         newsList = [...INITIAL_NEWS];
                     } else if (newsRes.data.length > 0 || !seedIfEmpty) {
-                        newsList = newsRes.data.map(mapRowToArticle);
+                        newsList = mergeCloudNewsWithLocalGuards(newsRes.data);
                     }
+                } else if (newsRes.error) {
+                    setCloudBadge('warn', 'Periksa RLS Supabase');
                 }
 
                 if (!commentsRes.error && Array.isArray(commentsRes.data)) {
@@ -907,11 +997,17 @@
 
                 refreshActiveViewsAndLists();
                 applyUrlLocation();
-                setCloudBadge('live', 'Realtime');
+                if (!newsRes.error) {
+                    setCloudBadge('live', 'Realtime');
+                }
             } catch (e) {
                 setCloudBadge('warn', 'Mode Lokal');
             } finally {
                 isFetchingSnapshot = false;
+                if (snapshotQueued) {
+                    snapshotQueued = false;
+                    fetchCloudSnapshot(false);
+                }
             }
         }
 
@@ -922,18 +1018,38 @@
             }
 
             patchWebSocketForSandboxIfNeeded();
-            supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.URL, SUPABASE_CONFIG.ANON_KEY);
+            supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.URL, SUPABASE_CONFIG.ANON_KEY, {
+                realtime: {
+                    params: { eventsPerSecond: 10 }
+                }
+            });
             setCloudBadge('live', 'Realtime');
+
+            // Jika langsung membuka tautan #berita-<id> dari perangkat lain, muat artikel target lebih dulu
+            const hashArticleMatch = decodeURIComponent((window.location.hash || '').trim()).match(/^#berita-(\d+)$/i);
+            if (hashArticleMatch) {
+                const targetId = Number(hashArticleMatch[1]);
+                fetchSingleArticleFast(targetId).then((art) => {
+                    if (art) {
+                        isSyncingFromUrl = true;
+                        openArticle(targetId);
+                        isSyncingFromUrl = false;
+                    }
+                });
+            }
 
             fetchCloudSnapshot(true);
 
             if (isWebSocketRestrictedEnv()) {
                 setCloudBadge('live', 'Sinkron Otomatis');
-                startCloudPollingFallback(7000);
+                startCloudPollingFallback(5000);
                 return;
             }
 
             try {
+                if (realtimeChannel && typeof supabaseClient.removeChannel === 'function') {
+                    supabaseClient.removeChannel(realtimeChannel);
+                }
                 realtimeChannel = supabaseClient
                     .channel('jelajah-okutimur-realtime')
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, applyRealtimeNewsPayload)
@@ -944,13 +1060,13 @@
                             setCloudBadge('live', 'Realtime');
                         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
                             setCloudBadge('warn', 'Sinkron Otomatis');
-                            startCloudPollingFallback(8000);
+                            startCloudPollingFallback(6000);
                             fetchCloudSnapshot(false);
                         }
                     });
             } catch (err) {
                 setCloudBadge('live', 'Sinkron Otomatis');
-                startCloudPollingFallback(8000);
+                startCloudPollingFallback(6000);
             }
         }
 
@@ -977,13 +1093,15 @@
         function applyUrlLocation() {
             const rawHash = decodeURIComponent((window.location.hash || '').trim());
             if (!rawHash) {
-                isSyncingFromUrl = true;
-                activeCategory = 'Semua';
-                currentArticleId = null;
-                document.getElementById('articleReaderView').classList.add('hidden');
-                document.getElementById('portalHomeView').classList.remove('hidden');
-                renderPortal();
-                isSyncingFromUrl = false;
+                if (currentArticleId !== null || activeCategory !== 'Semua') {
+                    isSyncingFromUrl = true;
+                    activeCategory = 'Semua';
+                    currentArticleId = null;
+                    document.getElementById('articleReaderView').classList.add('hidden');
+                    document.getElementById('portalHomeView').classList.remove('hidden');
+                    renderPortal();
+                    isSyncingFromUrl = false;
+                }
                 return;
             }
 
@@ -997,9 +1115,19 @@
                 const targetId = Number(articleMatch[1]);
                 const art = newsList.find(n => Number(n.id) === targetId);
                 if (art) {
-                    isSyncingFromUrl = true;
-                    openArticle(targetId);
-                    isSyncingFromUrl = false;
+                    if (currentArticleId !== targetId) {
+                        isSyncingFromUrl = true;
+                        openArticle(targetId);
+                        isSyncingFromUrl = false;
+                    }
+                } else if (isSupabaseReady() && supabaseClient) {
+                    fetchSingleArticleFast(targetId).then((found) => {
+                        if (found) {
+                            isSyncingFromUrl = true;
+                            openArticle(targetId);
+                            isSyncingFromUrl = false;
+                        }
+                    });
                 }
                 return;
             }
@@ -1008,7 +1136,7 @@
             if (categoryMatch) {
                 const slug = categoryMatch[1].toLowerCase();
                 const foundCat = CATEGORY_META.find(c => c.name.toLowerCase() === slug);
-                if (foundCat) {
+                if (foundCat && (activeCategory !== foundCat.name || currentArticleId !== null)) {
                     isSyncingFromUrl = true;
                     currentArticleId = null;
                     activeCategory = foundCat.name;
@@ -1987,6 +2115,7 @@
                         content: htmlBody
                     };
                     newsList[idx] = updatedItem;
+                    markLocalMutation(updatedItem.id, 7000);
                     saveState();
                     upsertArticleToCloud(updatedItem);
                 }
@@ -2011,6 +2140,7 @@
 
             newsList.unshift(createdItem);
             sortNewsDesc();
+            markLocalMutation(createdItem.id, 7000);
             saveState();
             upsertArticleToCloud(createdItem);
             renderPortal();
@@ -2050,6 +2180,7 @@
                 resetWriteFormState();
             }
             newsList = newsList.filter(item => Number(item.id) !== Number(id));
+            markLocalMutation(id, 7000);
             saveState();
             deleteArticleFromCloud(id);
             renderPortal();

@@ -7,6 +7,8 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Pustaka Mammoth untuk mengekstrak teks & paragraf dari file .docx -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
     <script>
         // Konfigurasi Tailwind agar mendukung dark mode berbasis class dan font kustom
         tailwind.config = {
@@ -310,6 +312,24 @@
 
                 <!-- Tab 1: Write News -->
                 <form id="adminWriteForm" onsubmit="createNewsArticle(event)" class="space-y-3.5">
+                    <!-- Kotak Import File Dokumen Artikel (.doc, .docx, .txt) -->
+                    <div class="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <p class="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                Import Artikel dari Dokumen (.doc / .docx / .txt)
+                            </p>
+                            <p id="docImportStatus" class="text-[11px] text-slate-500 dark:text-slate-400">
+                                Baris pertama otomatis dipakai sebagai judul jika judul masih kosong.
+                            </p>
+                        </div>
+                        <label class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer shrink-0 transition">
+                            <i data-lucide="file-up" class="w-3.5 h-3.5"></i>
+                            <span>Pilih File Doc</span>
+                            <input id="adminDocFileInput" type="file" accept=".doc,.docx,.txt,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                                onchange="handleAdminDocImport(event)" class="hidden">
+                        </label>
+                    </div>
+
                     <div>
                         <label class="block text-xs font-bold mb-1">Judul Berita</label>
                         <input id="adminTitleInput" type="text" required placeholder="Contoh: Panen Raya Padi di Kecamatan Belitang..."
@@ -1098,6 +1118,81 @@
                 .filter(Boolean)
                 .join('\n\n');
             showToast('Paragraf dirapikan');
+        }
+
+        // Mengekstrak teks dari file .docx menggunakan Mammoth, atau fallback pembacaan teks untuk .doc/.txt
+        async function extractTextFromDocument(file) {
+            const fileName = (file.name || '').toLowerCase();
+            if (fileName.endsWith('.docx') && window.mammoth && typeof window.mammoth.extractRawText === 'function') {
+                const arrayBuffer = await file.arrayBuffer();
+                const result = await window.mammoth.extractRawText({ arrayBuffer });
+                return (result && result.value) ? result.value : '';
+            }
+
+            const rawText = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = reject;
+                reader.readAsText(file);
+            });
+
+            // Jika file .doc biner lama, bersihkan karakter kontrol agar mudah dibaca & dirapikan
+            if (fileName.endsWith('.doc')) {
+                const cleaned = rawText
+                    .replace(/[^\x09\x0A\x0D\x20-\x7E\u00A0-\uFFFF]/g, ' ')
+                    .replace(/[ \t]{2,}/g, ' ')
+                    .replace(/\n{3,}/g, '\n\n')
+                    .trim();
+                return cleaned;
+            }
+
+            return rawText;
+        }
+
+        // Menangani proses import dokumen artikel dan mengisi form judul serta isi berita
+        async function handleAdminDocImport(e) {
+            const inputEl = e.target;
+            const file = inputEl && inputEl.files && inputEl.files[0];
+            if (!file) return;
+
+            const statusEl = document.getElementById('docImportStatus');
+            const titleEl = document.getElementById('adminTitleInput');
+            const bodyEl = document.getElementById('adminBodyInput');
+
+            try {
+                if (statusEl) statusEl.textContent = `Membaca "${file.name}"...`;
+
+                const extracted = await extractTextFromDocument(file);
+                const normalized = String(extracted || '')
+                    .replace(/\r\n/g, '\n')
+                    .split(/\n+/)
+                    .map(line => line.replace(/\s+/g, ' ').trim())
+                    .filter(Boolean);
+
+                if (normalized.length === 0) {
+                    if (statusEl) statusEl.textContent = 'Teks tidak ditemukan di dalam dokumen.';
+                    showToast('Dokumen kosong atau tidak terbaca');
+                    return;
+                }
+
+                // Jika kolom judul kosong, gunakan baris pertama sebagai judul dan sisanya sebagai isi berita
+                if (titleEl && !titleEl.value.trim() && normalized.length > 1) {
+                    titleEl.value = normalized[0].slice(0, 140);
+                    bodyEl.value = normalized.slice(1).join('\n\n');
+                } else {
+                    bodyEl.value = normalized.join('\n\n');
+                }
+
+                if (statusEl) {
+                    statusEl.textContent = `Berhasil diimport dari "${file.name}". Silakan periksa sebelum publikasi.`;
+                }
+                showToast('Artikel dari dokumen berhasil dimuat');
+            } catch (err) {
+                if (statusEl) statusEl.textContent = 'Gagal mengimport dokumen. Coba simpan ulang sebagai .docx atau .txt.';
+                showToast('Gagal mengimport file dokumen');
+            } finally {
+                inputEl.value = '';
+            }
         }
 
         function compressImage(file, maxW = 900, quality = 0.72) {

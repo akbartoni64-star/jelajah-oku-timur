@@ -564,83 +564,12 @@
         let pendingUrlArticleId = null;
         let pollingTimer = null;
         let isRealtimeSocketBlocked = false;
+        let hasUserInteracted = false;
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
             heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
         };
-
-        // Helper escape HTML agar aman dari injeksi tag
-        function escapeHtml(value) {
-            return String(value ?? '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
-
-        // Bersihkan HTML isi artikel agar aman dan rapi
-        function sanitizeBodyHtml(raw) {
-            const input = String(raw || '').trim();
-            if (!input) return '';
-            const hasTags = /<\/?[a-z][\s\S]*>/i.test(input);
-            if (hasTags) {
-                const temp = document.createElement('div');
-                temp.innerHTML = input;
-                temp.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
-                temp.querySelectorAll('*').forEach(el => {
-                    [...el.attributes].forEach(attr => {
-                        if (/^on/i.test(attr.name) || attr.name.toLowerCase() === 'style') {
-                            el.removeAttribute(attr.name);
-                        }
-                    });
-                });
-                return temp.innerHTML.trim();
-            }
-            return input
-                .replace(/\r\n/g, '\n')
-                .split(/\n{2,}|\n+/)
-                .map(p => p.trim())
-                .filter(Boolean)
-                .map(p => `<p>${escapeHtml(p)}</p>`)
-                .join('');
-        }
-
-        // Konversi HTML dokumen ke teks bersih untuk editor
-        function htmlToEditableText(html) {
-            const temp = document.createElement('div');
-            temp.innerHTML = String(html || '');
-            temp.querySelectorAll('script, style').forEach(el => el.remove());
-            temp.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, li, tr, br').forEach(el => {
-                if (el.tagName === 'BR') {
-                    el.replaceWith('\n');
-                } else {
-                    el.append('\n\n');
-                }
-            });
-            return (temp.textContent || '')
-                .replace(/\r\n/g, '\n')
-                .replace(/\n{3,}/g, '\n\n')
-                .trim();
-        }
-
-        // Format tanggal pendek bahasa Indonesia
-        function formatShortDate(isoDate) {
-            const target = isoDate ? new Date(`${isoDate}T00:00:00`) : new Date();
-            if (Number.isNaN(target.getTime())) {
-                return new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-            }
-            return target.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-        }
-
-        // Set tanggal bawaan pada form admin
-        function setDefaultDate() {
-            const dateInput = document.getElementById('adminDateInput');
-            if (dateInput && !dateInput.value) {
-                dateInput.value = new Date().toISOString().slice(0, 10);
-            }
-        }
 
         // Simpan state lokal ke localStorage
         function saveState() {
@@ -835,6 +764,7 @@
         // Ambil snapshot data awal dari Supabase
         async function fetchCloudSnapshot() {
             if (!supabaseClient) return;
+            const prevScrollY = window.scrollY;
             try {
                 const targetLookupId = currentArticleId || pendingUrlArticleId;
                 const [newsRes, commentsRes, configRes, directArticleRes] = await Promise.all([
@@ -923,6 +853,8 @@
                         document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(activeArt.content || activeArt.summary || '');
                         renderReaderComments(currentArticleId);
                     }
+                } else if (prevScrollY > 0 && hasUserInteracted) {
+                    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
                 }
 
                 setCloudBadge('live', 'Realtime');
@@ -2082,6 +2014,98 @@
             showToast('Data dikembalikan ke bawaan');
         }
 
+        // Escape karakter HTML agar aman dirender ke DOM
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // Sanitasi & ubah teks mentah/HTML artikel menjadi paragraf HTML yang rapi
+        function sanitizeBodyHtml(rawHtml) {
+            const input = String(rawHtml || '').trim();
+            if (!input) return '<p></p>';
+
+            if (!/<[a-z][\s\S]*>/i.test(input)) {
+                return input
+                    .replace(/\r\n/g, '\n')
+                    .split(/\n{2,}|\n+/)
+                    .map(p => p.trim())
+                    .filter(Boolean)
+                    .map(p => `<p>${escapeHtml(p)}</p>`)
+                    .join('');
+            }
+
+            try {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(`<div>${input}</div>`, 'text/html');
+                const root = doc.body.firstElementChild;
+                if (!root) return `<p>${escapeHtml(input)}</p>`;
+
+                root.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
+                root.querySelectorAll('*').forEach(el => {
+                    [...el.attributes].forEach(attr => {
+                        const name = attr.name.toLowerCase();
+                        const val = String(attr.value || '').trim().toLowerCase();
+                        if (name.startsWith('on') || ((name === 'href' || name === 'src') && val.startsWith('javascript:'))) {
+                            el.removeAttribute(attr.name);
+                        }
+                    });
+                });
+
+                const cleanHtml = root.innerHTML.trim();
+                return cleanHtml || `<p>${escapeHtml(root.textContent || '')}</p>`;
+            } catch (e) {
+                return `<p>${escapeHtml(input)}</p>`;
+            }
+        }
+
+        // Konversi HTML artikel ke teks polos berparagraf untuk diedit kembali di textarea
+        function htmlToEditableText(htmlStr) {
+            const raw = String(htmlStr || '').trim();
+            if (!raw) return '';
+            try {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(`<div>${raw}</div>`, 'text/html');
+                const blocks = [...doc.querySelectorAll('p, h1, h2, h3, h4, li, blockquote, div')];
+                if (blocks.length > 0) {
+                    const texts = blocks
+                        .map(el => (el.textContent || '').trim())
+                        .filter((txt, idx, arr) => txt && (idx === 0 || !arr[idx - 1].includes(txt)));
+                    if (texts.length > 0) return texts.join('\n\n');
+                }
+                return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+            } catch (e) {
+                return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            }
+        }
+
+        // Format tanggal YYYY-MM-DD menjadi format Indonesia singkat (contoh: 08 Des 2026)
+        function formatShortDate(isoDate) {
+            const cleaned = String(isoDate || '').trim();
+            const match = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (match) {
+                const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+                if (!Number.isNaN(d.getTime())) {
+                    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+                }
+            }
+            return new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+
+        // Isi tanggal bawaan pada input tanggal di form admin
+        function setDefaultDate() {
+            const dateInp = document.getElementById('adminDateInput');
+            if (!dateInp) return;
+            const todayIso = new Date().toISOString().slice(0, 10);
+            if (!dateInp.value) {
+                dateInp.value = todayIso;
+            }
+        }
+
         // Inisialisasi aplikasi saat halaman siap
         document.addEventListener('DOMContentLoaded', () => {
             try {
@@ -2089,6 +2113,12 @@
                     document.documentElement.classList.add('dark');
                 }
             } catch (e) {}
+
+            ['wheel', 'touchstart', 'scroll', 'keydown'].forEach(evtName => {
+                window.addEventListener(evtName, () => {
+                    hasUserInteracted = true;
+                }, { passive: true, once: true });
+            });
 
             updateThemeIcon();
             loadState();

@@ -385,11 +385,19 @@
                             class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"></textarea>
                     </div>
 
+                    <!-- Indikator & tombol batal saat sedang mengedit berita yang sudah ada -->
+                    <div id="adminEditBanner" class="hidden p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2 text-xs">
+                        <span class="font-bold text-amber-800 dark:text-amber-300">Sedang mengedit berita terpilih</span>
+                        <button type="button" onclick="cancelEditArticle()" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700">
+                            Batal Edit
+                        </button>
+                    </div>
+
                     <div class="pt-2 flex justify-end gap-2">
                         <button type="button" onclick="closeAdminModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
                             Batal
                         </button>
-                        <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
+                        <button id="adminSubmitBtn" type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
                             Publikasikan Berita
                         </button>
                     </div>
@@ -544,6 +552,7 @@
         let heroIndex = 0;
         let heroTimer = null;
         let currentArticleId = null;
+        let editingArticleId = null;
         let adminPass = DEFAULT_PASS;
         let secretTapCount = 0;
         let secretTapTimer = null;
@@ -580,10 +589,95 @@
             input.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         }
 
-        function formatShortDate(iso) {
-            if (!iso) {
-                return new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+        // Mengubah format tanggal tampilan (contoh: "08 Des 2026") menjadi format input type="date" ("2026-12-08")
+        function parseDisplayDateToIso(displayDate) {
+            if (!displayDate) return '';
+            if (/^\d{4}-\d{2}-\d{2}$/.test(displayDate)) return displayDate;
+            const monthMap = {
+                jan: '01', feb: '02', mar: '03', apr: '04', mei: '05', jun: '06',
+                jul: '07', agu: '08', ags: '08', sep: '09', okt: '10', nov: '11', des: '12'
+            };
+            const parts = String(displayDate).trim().split(/\s+/);
+            if (parts.length === 3) {
+                const day = String(parts[0]).padStart(2, '0');
+                const monKey = String(parts[1]).toLowerCase().slice(0, 3);
+                const month = monthMap[monKey];
+                const year = parts[2];
+                if (month && /^\d{4}$/.test(year)) {
+                    return `${year}-${month}-${day}`;
+                }
             }
+            return '';
+        }
+
+        // Mengubah HTML paragraf menjadi teks biasa berjarak antar-paragraf untuk diedit di textarea
+        function htmlToEditableText(htmlOrText) {
+            if (!htmlOrText) return '';
+            const div = document.createElement('div');
+            div.innerHTML = String(htmlOrText);
+            div.querySelectorAll('p, h1, h2, h3, h4, li, br').forEach(el => {
+                if (el.tagName === 'BR') {
+                    el.replaceWith('\n');
+                } else {
+                    el.append('\n\n');
+                }
+            });
+            return (div.textContent || '')
+                .replace(/\r\n/g, '\n')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
+        }
+
+        function resetWriteFormState() {
+            editingArticleId = null;
+            document.getElementById('adminTitleInput').value = '';
+            document.getElementById('adminCategoryInput').value = 'Budaya';
+            document.getElementById('adminLocationInput').value = 'Martapura, OKU Timur';
+            document.getElementById('adminImageInput').value = '';
+            document.getElementById('adminBodyInput').value = '';
+            setDefaultDate();
+
+            const banner = document.getElementById('adminEditBanner');
+            const submitBtn = document.getElementById('adminSubmitBtn');
+            if (banner) banner.classList.add('hidden');
+            if (submitBtn) submitBtn.textContent = 'Publikasikan Berita';
+        }
+
+        function cancelEditArticle() {
+            resetWriteFormState();
+            showToast('Mode edit dibatalkan');
+        }
+
+        // Memuat data berita yang dipilih ke form Tulis Berita untuk diedit
+        function startEditArticle(id) {
+            const target = newsList.find(item => Number(item.id) === Number(id));
+            if (!target) return;
+
+            editingArticleId = Number(target.id);
+            document.getElementById('adminTitleInput').value = target.title || '';
+            document.getElementById('adminCategoryInput').value = target.category || 'Budaya';
+            document.getElementById('adminLocationInput').value = target.location || 'Martapura, OKU Timur';
+            document.getElementById('adminImageInput').value = target.image || '';
+            document.getElementById('adminBodyInput').value = htmlToEditableText(target.content || target.summary || '');
+
+            const parsedIso = parseDisplayDateToIso(target.date);
+            if (parsedIso) {
+                document.getElementById('adminDateInput').value = parsedIso;
+            } else {
+                setDefaultDate();
+            }
+
+            const banner = document.getElementById('adminEditBanner');
+            const submitBtn = document.getElementById('adminSubmitBtn');
+            if (banner) banner.classList.remove('hidden');
+            if (submitBtn) submitBtn.textContent = 'Simpan Perubahan Berita';
+
+            switchAdminTab('write');
+            showToast('Berita dimuat ke form edit');
+        }
+
+        function formatShortDate(iso) {
+            if (!iso) return '';
             const parts = iso.split('-');
             if (parts.length === 3) {
                 const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
@@ -1239,12 +1333,35 @@
 
             const htmlBody = sanitizeBodyHtml(rawBody);
             const summary = htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
+            const formattedDate = formatShortDate(dateIso);
+
+            if (editingArticleId !== null) {
+                const idx = newsList.findIndex(item => Number(item.id) === Number(editingArticleId));
+                if (idx !== -1) {
+                    newsList[idx] = {
+                        ...newsList[idx],
+                        title,
+                        category,
+                        date: formattedDate,
+                        location,
+                        summary,
+                        image,
+                        content: htmlBody
+                    };
+                }
+                saveState();
+                renderPortal();
+                resetWriteFormState();
+                closeAdminModal();
+                showToast('Perubahan berita berhasil disimpan');
+                return;
+            }
 
             newsList.unshift({
                 id: Date.now(),
                 title,
                 category,
-                date: formatShortDate(dateIso),
+                date: formattedDate,
                 location,
                 views: 1,
                 summary,
@@ -1255,10 +1372,7 @@
             saveState();
             renderPortal();
 
-            document.getElementById('adminTitleInput').value = '';
-            document.getElementById('adminImageInput').value = '';
-            document.getElementById('adminBodyInput').value = '';
-            setDefaultDate();
+            resetWriteFormState();
             closeAdminModal();
             showToast('Berita berhasil dipublikasikan');
         }
@@ -1276,14 +1390,22 @@
                         <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</h4>
                         <p class="text-xs text-slate-400">${escapeHtml(item.category)} • ${escapeHtml(item.date)} • 👁 ${Number(item.views || 0)}</p>
                     </div>
-                    <button type="button" onclick="removeArticle(${item.id})" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold shrink-0">
-                        Hapus
-                    </button>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" onclick="startEditArticle(${item.id})" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-600 dark:text-sky-400 text-xs font-semibold">
+                            Edit
+                        </button>
+                        <button type="button" onclick="removeArticle(${item.id})" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold">
+                            Hapus
+                        </button>
+                    </div>
                 </div>
             `).join('');
         }
 
         function removeArticle(id) {
+            if (Number(editingArticleId) === Number(id)) {
+                resetWriteFormState();
+            }
             newsList = newsList.filter(item => Number(item.id) !== Number(id));
             saveState();
             renderPortal();

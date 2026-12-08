@@ -556,11 +556,80 @@
         let adminPass = DEFAULT_PASS;
         let secretTapCount = 0;
         let secretTapTimer = null;
+        let isSyncingFromUrl = false;
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
             heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
         };
+
+        // Menyinkronkan hash URL agar setiap kategori atau artikel yang dibuka memiliki tautan yang jelas
+        function syncUrlLocation(options = {}) {
+            if (isSyncingFromUrl) return;
+            try {
+                const currentHash = window.location.hash || '';
+                if (currentHash === '#admin' && options.preserveAdmin) return;
+
+                let nextHash = '';
+                if (currentArticleId) {
+                    nextHash = `#berita-${currentArticleId}`;
+                } else if (activeCategory && activeCategory !== 'Semua') {
+                    nextHash = `#kategori-${encodeURIComponent(activeCategory.toLowerCase())}`;
+                }
+
+                if (window.location.hash !== nextHash) {
+                    const baseUrl = window.location.pathname + window.location.search;
+                    history.replaceState(null, '', baseUrl + nextHash);
+                }
+            } catch (e) {}
+        }
+
+        // Membaca hash URL saat halaman dimuat atau berubah (back/forward/link)
+        function applyUrlLocation() {
+            const rawHash = decodeURIComponent((window.location.hash || '').trim());
+            if (!rawHash) {
+                isSyncingFromUrl = true;
+                activeCategory = 'Semua';
+                currentArticleId = null;
+                document.getElementById('articleReaderView').classList.add('hidden');
+                document.getElementById('portalHomeView').classList.remove('hidden');
+                renderPortal();
+                isSyncingFromUrl = false;
+                return;
+            }
+
+            if (rawHash === '#admin') {
+                openAdminModal();
+                return;
+            }
+
+            const articleMatch = rawHash.match(/^#berita-(\d+)$/i);
+            if (articleMatch) {
+                const targetId = Number(articleMatch[1]);
+                const art = newsList.find(n => Number(n.id) === targetId);
+                if (art) {
+                    isSyncingFromUrl = true;
+                    openArticle(targetId);
+                    isSyncingFromUrl = false;
+                }
+                return;
+            }
+
+            const categoryMatch = rawHash.match(/^#kategori-(.+)$/i);
+            if (categoryMatch) {
+                const slug = categoryMatch[1].toLowerCase();
+                const foundCat = CATEGORY_META.find(c => c.name.toLowerCase() === slug);
+                if (foundCat) {
+                    isSyncingFromUrl = true;
+                    currentArticleId = null;
+                    activeCategory = foundCat.name;
+                    document.getElementById('articleReaderView').classList.add('hidden');
+                    document.getElementById('portalHomeView').classList.remove('hidden');
+                    renderPortal();
+                    isSyncingFromUrl = false;
+                }
+            }
+        }
 
         function showToast(message) {
             const toast = document.getElementById('toastBanner');
@@ -1011,6 +1080,7 @@
             activeCategory = cat;
             backToPortal();
             renderPortal();
+            syncUrlLocation();
         }
 
         function syncSearch(val) {
@@ -1073,6 +1143,7 @@
 
             document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(art.content || art.summary || '');
             renderReaderComments(currentArticleId);
+            syncUrlLocation();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
@@ -1081,6 +1152,7 @@
             document.getElementById('articleReaderView').classList.add('hidden');
             document.getElementById('portalHomeView').classList.remove('hidden');
             renderPortal();
+            syncUrlLocation();
         }
 
         function setFontScale(scale, persist = true) {
@@ -1153,6 +1225,7 @@
             document.getElementById('adminModal').classList.add('hidden');
             if (window.location.hash === '#admin') {
                 history.replaceState(null, '', window.location.pathname + window.location.search);
+                syncUrlLocation();
             }
         }
 
@@ -1454,10 +1527,13 @@
         function checkAdminTrigger() {
             if (window.location.hash === '#admin') {
                 openAdminModal();
+                return;
             }
+            applyUrlLocation();
         }
 
         window.addEventListener('hashchange', checkAdminTrigger);
+        window.addEventListener('popstate', applyUrlLocation);
         window.addEventListener('keydown', (e) => {
             if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') {
                 e.preventDefault();
@@ -1480,6 +1556,7 @@
             renderHeroSlides();
             restartHeroTimer();
             checkAdminTrigger();
+            syncUrlLocation({ preserveAdmin: true });
 
             if (window.lucide) window.lucide.createIcons();
         });

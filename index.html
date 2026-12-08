@@ -1254,46 +1254,34 @@
             }
         }
 
-        function switchAdminTab(tab) {
-            const map = {
-                write: ['adminWriteForm', 'adminTabWrite'],
-                manage: ['adminManageList', 'adminTabManage'],
-                config: ['adminConfigBox', 'adminTabConfig']
-            };
-            Object.entries(map).forEach(([key, [boxId, btnId]]) => {
-                document.getElementById(boxId).classList.toggle('hidden', key !== tab);
-                const btn = document.getElementById(btnId);
-                btn.className = key === tab
-                    ? 'px-4 py-2.5 text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-sky-400'
-                    : 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300';
-            });
-            if (tab === 'manage') renderAdminManageList();
-            if (tab === 'config') {
-                document.getElementById('configHeroTitle').value = portalConfig.heroTitle;
-                document.getElementById('configHeroSubtitle').value = portalConfig.heroSubtitle;
-            }
-        }
-
-        function tidyEditorText() {
-            const ta = document.getElementById('adminBodyInput');
-            const raw = (ta.value || '').trim();
-            if (!raw) return;
-            ta.value = raw
-                .replace(/\r\n/g, '\n')
-                .split(/\n+/)
-                .map(line => line.replace(/\s+/g, ' ').trim())
-                .filter(Boolean)
-                .join('\n\n');
-            showToast('Paragraf dirapikan');
-        }
-
-        // Mengekstrak teks dari file .docx menggunakan Mammoth, atau fallback pembacaan teks untuk .doc/.txt
-        async function extractTextFromDocument(file) {
+        // Mengekstrak teks & gambar pertama dari file .docx menggunakan Mammoth, atau fallback pembacaan teks untuk .doc/.txt
+        async function extractContentFromDocument(file) {
             const fileName = (file.name || '').toLowerCase();
-            if (fileName.endsWith('.docx') && window.mammoth && typeof window.mammoth.extractRawText === 'function') {
+            if (fileName.endsWith('.docx') && window.mammoth) {
                 const arrayBuffer = await file.arrayBuffer();
-                const result = await window.mammoth.extractRawText({ arrayBuffer });
-                return (result && result.value) ? result.value : '';
+                let extractedImageDataUrl = '';
+
+                const options = {
+                    convertImage: window.mammoth.images.imgElement(async (image) => {
+                        if (!extractedImageDataUrl) {
+                            try {
+                                const base64 = await image.read('base64');
+                                const contentType = image.contentType || 'image/jpeg';
+                                const rawDataUrl = `data:${contentType};base64,${base64}`;
+                                extractedImageDataUrl = await compressDataUrlImage(rawDataUrl);
+                            } catch (imgErr) {}
+                        }
+                        return { src: '' };
+                    })
+                };
+
+                const result = typeof window.mammoth.convertToHtml === 'function'
+                    ? await window.mammoth.convertToHtml({ arrayBuffer }, options)
+                    : await window.mammoth.extractRawText({ arrayBuffer });
+
+                const rawHtmlOrText = (result && result.value) ? result.value : '';
+                const textOnly = htmlToEditableText(rawHtmlOrText);
+                return { text: textOnly, image: extractedImageDataUrl };
             }
 
             const rawText = await new Promise((resolve, reject) => {
@@ -1310,13 +1298,13 @@
                     .replace(/[ \t]{2,}/g, ' ')
                     .replace(/\n{3,}/g, '\n\n')
                     .trim();
-                return cleaned;
+                return { text: cleaned, image: '' };
             }
 
-            return rawText;
+            return { text: rawText, image: '' };
         }
 
-        // Menangani proses import dokumen artikel dan mengisi form judul serta isi berita
+        // Menangani proses import dokumen artikel dan mengisi form judul, isi berita, serta gambar jika ada
         async function handleAdminDocImport(e) {
             const inputEl = e.target;
             const file = inputEl && inputEl.files && inputEl.files[0];
@@ -1325,19 +1313,20 @@
             const statusEl = document.getElementById('docImportStatus');
             const titleEl = document.getElementById('adminTitleInput');
             const bodyEl = document.getElementById('adminBodyInput');
+            const imageEl = document.getElementById('adminImageInput');
 
             try {
                 if (statusEl) statusEl.textContent = `Membaca "${file.name}"...`;
 
-                const extracted = await extractTextFromDocument(file);
-                const normalized = String(extracted || '')
+                const extracted = await extractContentFromDocument(file);
+                const normalized = String(extracted.text || '')
                     .replace(/\r\n/g, '\n')
                     .split(/\n+/)
                     .map(line => line.replace(/\s+/g, ' ').trim())
                     .filter(Boolean);
 
-                if (normalized.length === 0) {
-                    if (statusEl) statusEl.textContent = 'Teks tidak ditemukan di dalam dokumen.';
+                if (normalized.length === 0 && !extracted.image) {
+                    if (statusEl) statusEl.textContent = 'Konten tidak ditemukan di dalam dokumen.';
                     showToast('Dokumen kosong atau tidak terbaca');
                     return;
                 }
@@ -1346,14 +1335,19 @@
                 if (titleEl && !titleEl.value.trim() && normalized.length > 1) {
                     titleEl.value = normalized[0].slice(0, 140);
                     bodyEl.value = normalized.slice(1).join('\n\n');
-                } else {
+                } else if (normalized.length > 0) {
                     bodyEl.value = normalized.join('\n\n');
                 }
 
-                if (statusEl) {
-                    statusEl.textContent = `Berhasil diimport dari "${file.name}". Silakan periksa sebelum publikasi.`;
+                if (extracted.image && imageEl && !imageEl.value.trim()) {
+                    imageEl.value = extracted.image;
                 }
-                showToast('Artikel dari dokumen berhasil dimuat');
+
+                if (statusEl) {
+                    const imgNote = extracted.image ? ' (termasuk gambar)' : '';
+                    statusEl.textContent = `Berhasil diimport dari "${file.name}"${imgNote}. Silakan periksa sebelum publikasi.`;
+                }
+                showToast(extracted.image ? 'Artikel & gambar dari dokumen berhasil dimuat' : 'Artikel dari dokumen berhasil dimuat');
             } catch (err) {
                 if (statusEl) statusEl.textContent = 'Gagal mengimport dokumen. Coba simpan ulang sebagai .docx atau .txt.';
                 showToast('Gagal mengimport file dokumen');
@@ -1362,21 +1356,27 @@
             }
         }
 
+        function compressDataUrlImage(dataUrl, maxW = 900, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => {
+                    const ratio = img.width > maxW ? maxW / img.width : 1;
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * ratio));
+                    canvas.height = Math.max(1, Math.round(img.height * ratio));
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
+                };
+                img.onerror = reject;
+                img.src = dataUrl;
+            });
+        }
+
         function compressImage(file, maxW = 900, quality = 0.72) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = () => {
-                    const img = new Image();
-                    img.onload = () => {
-                        const ratio = img.width > maxW ? maxW / img.width : 1;
-                        const canvas = document.createElement('canvas');
-                        canvas.width = Math.max(1, Math.round(img.width * ratio));
-                        canvas.height = Math.max(1, Math.round(img.height * ratio));
-                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-                        resolve(canvas.toDataURL('image/jpeg', quality));
-                    };
-                    img.onerror = reject;
-                    img.src = reader.result;
+                    compressDataUrlImage(reader.result, maxW, quality).then(resolve).catch(reject);
                 };
                 reader.onerror = reject;
                 reader.readAsDataURL(file);

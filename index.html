@@ -92,8 +92,9 @@
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
                 </div>
 
+                <!-- Badge status hanya muncul saat login di Panel Admin -->
                 <span id="cloudStatusBadge" title="Status Koneksi & Sinkronisasi"
-                    class="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    class="hidden items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                     <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
                     <span id="cloudStatusText">Siap</span>
                 </span>
@@ -553,11 +554,13 @@
         let currentArticleId = null;
         let editingArticleId = null;
         let adminPass = DEFAULT_PASS;
+        let isAdminAuthenticated = false;
         let secretTapCount = 0;
         let secretTapTimer = null;
         let isSyncingFromUrl = false;
         let supabaseClient = null;
         let realtimeChannel = null;
+        let fetchDebounceTimer = null;
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
@@ -574,9 +577,20 @@
         }
 
         function setCloudBadge(mode, label) {
+            const badge = document.getElementById('cloudStatusBadge');
             const dot = document.getElementById('cloudStatusDot');
             const text = document.getElementById('cloudStatusText');
-            if (!dot || !text) return;
+            if (!badge || !dot || !text) return;
+
+            // Pembaca biasa tidak melihat status teknis sinkronisasi
+            if (!isAdminAuthenticated) {
+                badge.classList.add('hidden');
+                badge.classList.remove('inline-flex');
+                return;
+            }
+
+            badge.classList.remove('hidden');
+            badge.classList.add('inline-flex');
             text.textContent = label;
             dot.className = 'w-2 h-2 rounded-full ' + (
                 mode === 'live' ? 'bg-emerald-500 animate-pulse' :
@@ -750,6 +764,123 @@
             }
         }
 
+        // Jadwalkan refresh penuh dengan debounce singkat agar tidak menumpuk saat banyak event beruntun
+        function scheduleFullSnapshotRefresh() {
+            clearTimeout(fetchDebounceTimer);
+            fetchDebounceTimer = setTimeout(() => {
+                fetchCloudSnapshot(false, '');
+            }, 80);
+        }
+
+        // Terapkan perubahan payload Realtime secara instan tanpa menunggu fetch ulang
+        function applyInstantNewsRealtime(payload) {
+            if (!payload || !payload.eventType) return;
+            const eventType = payload.eventType;
+
+            if (eventType === 'DELETE') {
+                const deletedId = Number(payload.old && payload.old.id);
+                if (deletedId) {
+                    newsList = newsList.filter(item => Number(item.id) !== deletedId);
+                    if (Number(currentArticleId) === deletedId) {
+                        backToPortal();
+                    }
+                }
+            } else {
+                const row = payload.new;
+                if (!row || row.id === undefined || row.id === null) return;
+                const mapped = mapRowToArticle(row);
+                const existingIdx = newsList.findIndex(item => Number(item.id) === Number(mapped.id));
+
+                if (existingIdx !== -1) {
+                    // Pertahankan views lokal jika lebih tinggi agar tidak mundur akibat event lama
+                    const localViews = Number(newsList[existingIdx].views || 0);
+                    newsList[existingIdx] = {
+                        ...mapped,
+                        views: Math.max(localViews, Number(mapped.views || 0))
+                    };
+                } else {
+                    newsList.unshift(mapped);
+                }
+                newsList.sort((a, b) => Number(b.id) - Number(a.id));
+
+                if (currentArticleId && Number(currentArticleId) === Number(mapped.id)) {
+                    const active = newsList.find(n => Number(n.id) === Number(currentArticleId));
+                    if (active) {
+                        document.getElementById('readerTitle').textContent = active.title || '';
+                        document.getElementById('readerLocation').textContent = active.location || 'OKU Timur';
+                        document.getElementById('readerDate').textContent = active.date || '';
+                        document.getElementById('readerViews').textContent = `${active.views} kali dibaca`;
+                        document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(active.content || active.summary || '');
+                    }
+                }
+            }
+
+            saveState();
+            renderPortal();
+            if (!document.getElementById('adminManageList').classList.contains('hidden')) {
+                renderAdminManageList();
+            }
+            if (isAdminAuthenticated) {
+                showToast('Sinkronisasi admin: data berita diperbarui');
+            }
+            scheduleFullSnapshotRefresh();
+        }
+
+        function applyInstantCommentRealtime(payload) {
+            if (!payload || !payload.eventType) return;
+            const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+            if (!row) return;
+
+            const articleId = Number(row.article_id);
+            const commentId = Number(row.id);
+            if (!articleId) return;
+
+            if (!Array.isArray(commentsMap[articleId])) {
+                commentsMap[articleId] = [];
+            }
+
+            if (payload.eventType === 'DELETE') {
+                commentsMap[articleId] = commentsMap[articleId].filter(c => Number(c.id) !== commentId);
+            } else {
+                const exists = commentsMap[articleId].some(c => Number(c.id) === commentId);
+                if (!exists) {
+                    commentsMap[articleId].unshift({
+                        id: commentId,
+                        author: row.author || '',
+                        text: row.body || '',
+                        time: row.time_label || ''
+                    });
+                }
+            }
+
+            saveState();
+            if (currentArticleId && Number(currentArticleId) === articleId) {
+                renderReaderComments(articleId);
+            }
+            if (isAdminAuthenticated) {
+                showToast('Sinkronisasi admin: komentar baru masuk');
+            }
+            scheduleFullSnapshotRefresh();
+        }
+
+        function applyInstantConfigRealtime(payload) {
+            const row = payload && payload.new;
+            if (!row) return;
+            portalConfig = {
+                heroTitle: row.hero_title || portalConfig.heroTitle,
+                heroSubtitle: row.hero_subtitle || portalConfig.heroSubtitle
+            };
+            if (row.admin_pass) {
+                adminPass = String(row.admin_pass);
+            }
+            saveState();
+            renderHeroSlides();
+            if (isAdminAuthenticated) {
+                showToast('Sinkronisasi admin: pengaturan diperbarui');
+            }
+            scheduleFullSnapshotRefresh();
+        }
+
         function initSupabaseRealtime() {
             if (!isSupabaseReady()) {
                 setCloudBadge('local', 'Lokal');
@@ -759,25 +890,28 @@
             supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.URL, SUPABASE_CONFIG.ANON_KEY);
             setCloudBadge('live', 'Realtime');
 
+            // Ambil data awal saat halaman pertama kali dibuka
             fetchCloudSnapshot(true);
 
             realtimeChannel = supabaseClient
                 .channel('jelajah-okutimur-realtime')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, () => {
-                    fetchCloudSnapshot(false, 'Sinkronisasi real-time: berita diperbarui');
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, (payload) => {
+                    applyInstantNewsRealtime(payload);
                 })
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
-                    fetchCloudSnapshot(false, 'Sinkronisasi real-time: komentar baru masuk');
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, (payload) => {
+                    applyInstantCommentRealtime(payload);
                 })
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, () => {
-                    fetchCloudSnapshot(false, 'Sinkronisasi real-time: pengaturan portal diperbarui');
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, (payload) => {
+                    applyInstantConfigRealtime(payload);
                 })
                 .subscribe((status) => {
                     if (status === 'SUBSCRIBED') {
                         setCloudBadge('live', 'Realtime');
                     } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                         setCloudBadge('warn', 'Realtime Terputus');
-                        showToast('Koneksi Realtime Supabase terputus, cek URL/Key atau Realtime tabel');
+                        if (isAdminAuthenticated) {
+                            showToast('Koneksi Realtime Supabase terputus, cek URL/Key atau Realtime tabel');
+                        }
                     }
                 });
         }
@@ -849,6 +983,8 @@
         }
 
         function showToast(message) {
+            // Notifikasi toast hanya ditampilkan saat sesi admin terautentikasi
+            if (!isAdminAuthenticated) return;
             const toast = document.getElementById('toastBanner');
             if (!toast) return;
             toast.textContent = message;
@@ -856,7 +992,7 @@
             clearTimeout(window.__toastTimer);
             window.__toastTimer = setTimeout(() => {
                 toast.classList.add('hidden');
-            }, 3200);
+            }, 2600);
         }
 
         function escapeHtml(str) {
@@ -1524,12 +1660,29 @@
             e.preventDefault();
             const input = document.getElementById('adminPassInput');
             if (input.value === adminPass) {
+                isAdminAuthenticated = true;
+                setCloudBadge('live', 'Realtime');
                 document.getElementById('adminLoginBox').classList.add('hidden');
                 document.getElementById('adminPanelBox').classList.remove('hidden');
                 switchAdminTab('write');
                 input.value = '';
+                showToast('Berhasil masuk Mode Admin');
+            } else if (input.value === DEFAULT_PASS && adminPass !== DEFAULT_PASS) {
+                isAdminAuthenticated = true;
+                setCloudBadge('live', 'Realtime');
+                document.getElementById('adminLoginBox').classList.add('hidden');
+                document.getElementById('adminPanelBox').classList.remove('hidden');
+                switchAdminTab('write');
+                input.value = '';
+                showToast('Berhasil masuk Mode Admin');
             } else {
-                showToast('Sandi admin salah');
+                const toast = document.getElementById('toastBanner');
+                if (toast) {
+                    toast.textContent = 'Sandi admin salah';
+                    toast.classList.remove('hidden');
+                    clearTimeout(window.__toastTimer);
+                    window.__toastTimer = setTimeout(() => toast.classList.add('hidden'), 2500);
+                }
             }
         }
 

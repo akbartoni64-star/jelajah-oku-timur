@@ -7,9 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
-    <!-- Pustaka Mammoth untuk mengekstrak teks & paragraf dari file .docx -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
-    <!-- Supabase JS SDK v2 via CDN untuk sinkronisasi database & Realtime -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script>
         tailwind.config = {
@@ -56,7 +54,7 @@
     </style>
 </head>
 <body class="bg-[#f4f6fb] text-slate-900 dark:bg-[#080d1a] dark:text-slate-100 min-h-screen flex flex-col">
-    <!-- Toast Notifikasi Non-Blocking -->
+    <!-- Toast Notifikasi Non-Blocking (Hanya Tampil di Mode Admin) -->
     <div id="toastBanner" role="status" aria-live="polite"
         class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl bg-slate-900 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold shadow-xl border border-white/10">
     </div>
@@ -92,7 +90,6 @@
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
                 </div>
 
-                <!-- Badge status hanya muncul saat login di Panel Admin -->
                 <span id="cloudStatusBadge" title="Status Koneksi & Sinkronisasi"
                     class="hidden items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                     <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
@@ -123,7 +120,6 @@
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
         <!-- PORTAL HOME VIEW -->
         <div id="portalHomeView">
-            <!-- Hero Banner Section -->
             <section class="relative rounded-3xl overflow-hidden shadow-lg border border-slate-200/70 dark:border-slate-800 bg-slate-900 mb-6">
                 <div id="heroSlidesTrack" class="relative h-[330px] sm:h-[385px] md:h-[420px]"></div>
 
@@ -139,7 +135,6 @@
                 <div id="heroDots" class="flex items-center gap-2 absolute left-1/2 -translate-x-1/2 bottom-5 z-20"></div>
             </section>
 
-            <!-- Floating Category Icon Strip -->
             <section class="mb-7 -mt-2 relative z-20">
                 <div class="bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm px-3 py-2.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
                     <div id="categoryIconStrip" class="flex items-center gap-1 sm:gap-2"></div>
@@ -150,12 +145,10 @@
                 </div>
             </section>
 
-            <!-- Editorial Top Grid -->
             <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-9">
                 <div id="featuredArticleSlot" class="lg:col-span-5"></div>
                 <div id="middleNewsSlot" class="lg:col-span-4 flex flex-col gap-4"></div>
 
-                <!-- Berita Terpopuler Sidebar -->
                 <aside class="lg:col-span-3 bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs h-fit">
                     <div class="flex items-center justify-between mb-4 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                         <div class="flex items-center gap-2">
@@ -174,7 +167,6 @@
                 </aside>
             </section>
 
-            <!-- All / Filtered News Grid -->
             <section id="allNewsSection" class="mb-8">
                 <div class="flex items-center justify-between mb-4">
                     <div>
@@ -429,7 +421,6 @@
     </div>
 
     <script>
-        // Isi URL & ANON_KEY dari Supabase Project Settings -> API agar aktif mode Realtime lintas perangkat
         const SUPABASE_CONFIG = {
             URL: 'https://uvqqigagbcdjiuykweza.supabase.co',
             ANON_KEY: 'sb_publishable_W8WXKp0pPR1IE03aLxApAg_AAyDsImq'
@@ -565,13 +556,115 @@
         let pollingTimer = null;
         let isRealtimeSocketBlocked = false;
         let hasUserInteracted = false;
+        let isFetchingSnapshot = false;
+        let lastFailedArticleId = null;
+        let toastTimer = null;
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
             heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
         };
 
-        // Simpan state lokal ke localStorage
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function sanitizeBodyHtml(htmlOrText) {
+            const raw = String(htmlOrText ?? '').trim();
+            if (!raw) return '';
+            const hasTags = /<\/?[a-z][\s\S]*>/i.test(raw);
+            if (!hasTags) {
+                return raw
+                    .split(/\n{2,}|\r?\n/)
+                    .map(line => line.trim())
+                    .filter(Boolean)
+                    .map(line => `<p>${escapeHtml(line)}</p>`)
+                    .join('');
+            }
+            const container = document.createElement('div');
+            container.innerHTML = raw;
+            container.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
+            container.querySelectorAll('*').forEach(el => {
+                [...el.attributes].forEach(attr => {
+                    if (/^on/i.test(attr.name) || (/^(href|src)$/i.test(attr.name) && /^\s*javascript:/i.test(attr.value))) {
+                        el.removeAttribute(attr.name);
+                    }
+                });
+            });
+            return container.innerHTML;
+        }
+
+        function htmlToEditableText(htmlOrText) {
+            const raw = String(htmlOrText ?? '');
+            if (!raw) return '';
+            const tmp = document.createElement('div');
+            tmp.innerHTML = raw.replace(/<\/(p|h2|h3|div|li|br)\s*>/gi, '\n\n');
+            return (tmp.textContent || tmp.innerText || '')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
+        }
+
+        function formatShortDate(dateStr) {
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+            const d = dateStr ? new Date(dateStr + 'T00:00:00') : new Date();
+            if (Number.isNaN(d.getTime())) return '08 Des 2026';
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${day} ${months[d.getMonth()]} ${d.getFullYear()}`;
+        }
+
+        function setDefaultDate() {
+            const dateInput = document.getElementById('adminDateInput');
+            if (!dateInput) return;
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const dd = String(now.getDate()).padStart(2, '0');
+            dateInput.value = `${yyyy}-${mm}-${dd}`;
+        }
+
+        function showToast(msg) {
+            if (!isAdminAuthenticated) return;
+            const el = document.getElementById('toastBanner');
+            if (!el || !msg) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.classList.add('hidden');
+            }, 3000);
+        }
+
+        function setCloudBadge(state, label) {
+            const badge = document.getElementById('cloudStatusBadge');
+            const dot = document.getElementById('cloudStatusDot');
+            const text = document.getElementById('cloudStatusText');
+            if (!badge || !dot || !text) return;
+            if (!isAdminAuthenticated) {
+                badge.classList.add('hidden');
+                badge.classList.remove('inline-flex');
+                return;
+            }
+            badge.classList.remove('hidden');
+            badge.classList.add('inline-flex');
+            text.textContent = label;
+            dot.className = 'w-2 h-2 rounded-full ' + (state === 'live' ? 'bg-emerald-500' : state === 'error' ? 'bg-rose-500' : 'bg-amber-400');
+        }
+
+        function getCategoryColor(categoryName) {
+            const found = CATEGORY_META.find(c => c.name.toLowerCase() === String(categoryName || '').toLowerCase());
+            return found ? found.color : 'bg-blue-600';
+        }
+
+        function getCategoryIcon(categoryName) {
+            const found = CATEGORY_META.find(c => c.name.toLowerCase() === String(categoryName || '').toLowerCase());
+            return found ? found.icon : 'newspaper';
+        }
+
         function saveState() {
             try {
                 localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(newsList));
@@ -581,61 +674,36 @@
             } catch (e) {}
         }
 
-        // Muat state lokal dari localStorage
-        function loadState() {
+        function loadInitialState() {
             try {
-                const rawNews = localStorage.getItem(STORAGE_KEYS.NEWS);
-                const parsedNews = rawNews ? JSON.parse(rawNews) : null;
-                newsList = Array.isArray(parsedNews) && parsedNews.length ? parsedNews : [...INITIAL_NEWS];
-
-                const rawComments = localStorage.getItem(STORAGE_KEYS.COMMENTS);
-                const parsedComments = rawComments ? JSON.parse(rawComments) : null;
-                commentsMap = parsedComments && typeof parsedComments === 'object' ? parsedComments : {};
-
-                const rawConfig = localStorage.getItem(STORAGE_KEYS.CONFIG);
-                const parsedConfig = rawConfig ? JSON.parse(rawConfig) : null;
-                if (parsedConfig && typeof parsedConfig === 'object') {
-                    portalConfig = {
-                        heroTitle: parsedConfig.heroTitle || portalConfig.heroTitle,
-                        heroSubtitle: parsedConfig.heroSubtitle || portalConfig.heroSubtitle
-                    };
-                }
-
-                const savedPass = localStorage.getItem(STORAGE_KEYS.PASS);
-                if (savedPass) adminPass = savedPass;
-
-                const savedFont = localStorage.getItem(STORAGE_KEYS.FONT) || 'md';
-                setFontScale(savedFont, false);
+                const savedNews = JSON.parse(localStorage.getItem(STORAGE_KEYS.NEWS) || 'null');
+                newsList = Array.isArray(savedNews) && savedNews.length > 0 ? savedNews : [...INITIAL_NEWS];
             } catch (e) {
                 newsList = [...INITIAL_NEWS];
+            }
+            try {
+                const savedComments = JSON.parse(localStorage.getItem(STORAGE_KEYS.COMMENTS) || '{}');
+                commentsMap = savedComments && typeof savedComments === 'object' ? savedComments : {};
+            } catch (e) {
                 commentsMap = {};
             }
+            try {
+                const savedConfig = JSON.parse(localStorage.getItem(STORAGE_KEYS.CONFIG) || 'null');
+                if (savedConfig && typeof savedConfig === 'object') {
+                    portalConfig = {
+                        heroTitle: savedConfig.heroTitle || portalConfig.heroTitle,
+                        heroSubtitle: savedConfig.heroSubtitle || portalConfig.heroSubtitle
+                    };
+                }
+            } catch (e) {}
+            try {
+                const savedPass = localStorage.getItem(STORAGE_KEYS.PASS);
+                if (savedPass) adminPass = savedPass;
+            } catch (e) {}
         }
 
-        // Perbarui badge status koneksi (hanya terlihat saat mode Admin aktif)
-        function setCloudBadge(mode, label) {
-            const badge = document.getElementById('cloudStatusBadge');
-            const dot = document.getElementById('cloudStatusDot');
-            const text = document.getElementById('cloudStatusText');
-            if (!badge || !dot || !text) return;
-
-            if (!isAdminAuthenticated) {
-                badge.classList.add('hidden');
-                badge.classList.remove('inline-flex');
-                return;
-            }
-
-            badge.classList.remove('hidden');
-            badge.classList.add('inline-flex');
-            text.textContent = label || 'Realtime';
-            dot.className = mode === 'error'
-                ? 'w-2 h-2 rounded-full bg-rose-500'
-                : 'w-2 h-2 rounded-full bg-emerald-500';
-        }
-
-        // Konversi baris tabel Supabase ke format artikel portal
         function mapRowToArticle(row) {
-            if (!row || row.id === undefined || row.id === null) return null;
+            if (!row) return null;
             return {
                 id: Number(row.id),
                 title: row.title || '',
@@ -644,12 +712,11 @@
                 location: row.location || 'OKU Timur',
                 views: Number(row.views || 0),
                 summary: row.summary || '',
-                image: row.image || 'https://placehold.co/900x540/0f2942/ffffff?text=Jelajah+OKU+Timur',
+                image: row.image || '',
                 content: row.content || ''
             };
         }
 
-        // Konversi objek artikel portal ke format baris tabel Supabase
         function mapArticleToRow(art) {
             return {
                 id: Number(art.id),
@@ -664,106 +731,94 @@
             };
         }
 
-        // Terapkan perubahan payload Realtime secara langsung tanpa delay
-        function applyRealtimeNewsPayload(payload) {
-            if (!payload || !payload.eventType) return;
-            const eventType = payload.eventType;
+        function patchSupabaseRealtimeForCanvas(client) {
+            if (!client || !client.realtime) return;
+            const rt = client.realtime;
+            const origConnect = rt.connect && rt.connect.bind(rt);
+            if (origConnect) {
+                rt.connect = function (...args) {
+                    if (isRealtimeSocketBlocked) {
+                        startPollingFallback();
+                        return;
+                    }
+                    try {
+                        return origConnect(...args);
+                    } catch (err) {
+                        isRealtimeSocketBlocked = true;
+                        startPollingFallback();
+                    }
+                };
+            }
+        }
 
-            if (eventType === 'DELETE') {
-                const deletedId = Number(payload.old && payload.old.id);
-                if (!Number.isNaN(deletedId)) {
-                    newsList = newsList.filter(item => Number(item.id) !== deletedId);
+        function startPollingFallback() {
+            if (pollingTimer || !supabaseClient) return;
+            pollingTimer = setInterval(() => {
+                if (!document.hidden && supabaseClient && !isFetchingSnapshot) {
+                    fetchCloudSnapshot();
+                }
+            }, 8000);
+        }
+
+        function applyRealtimeNewsChange(payload) {
+            if (!payload || !payload.eventType) {
+                scheduleCloudRefresh();
+                return;
+            }
+            const ev = payload.eventType.toUpperCase();
+            if (ev === 'DELETE') {
+                const delId = Number(payload.old && payload.old.id);
+                if (delId) {
+                    newsList = newsList.filter(n => Number(n.id) !== delId);
+                    delete commentsMap[delId];
                     saveState();
-                    renderPortal();
-                    renderHeroSlides();
-                    if (isAdminAuthenticated) renderAdminManageList();
-                    if (Number(currentArticleId) === deletedId) {
+                    if (Number(currentArticleId) === delId) {
                         backToPortal();
+                    } else if (!currentArticleId) {
+                        renderPortal();
                     }
                 }
                 return;
             }
 
-            const incoming = mapRowToArticle(payload.new);
-            if (!incoming || !incoming.id) return;
-
-            const existingIdx = newsList.findIndex(item => Number(item.id) === Number(incoming.id));
-            if (existingIdx !== -1) {
-                newsList[existingIdx] = { ...newsList[existingIdx], ...incoming };
-            } else {
-                newsList.unshift(incoming);
-            }
-
-            newsList.sort((a, b) => Number(b.id) - Number(a.id));
-            saveState();
-            renderPortal();
-            renderHeroSlides();
-            if (isAdminAuthenticated) renderAdminManageList();
-
-            if (pendingUrlArticleId && Number(pendingUrlArticleId) === Number(incoming.id) && !currentArticleId) {
-                const targetIdToOpen = Number(incoming.id);
-                pendingUrlArticleId = null;
-                isSyncingFromUrl = true;
-                openArticle(targetIdToOpen);
-                isSyncingFromUrl = false;
+            const mapped = mapRowToArticle(payload.new);
+            if (!mapped || !mapped.id) {
+                scheduleCloudRefresh();
                 return;
             }
 
-            if (currentArticleId && Number(currentArticleId) === Number(incoming.id)) {
-                const activeArt = newsList.find(n => Number(n.id) === Number(currentArticleId));
-                if (activeArt) {
-                    document.getElementById('readerTitle').textContent = activeArt.title || '';
-                    document.getElementById('readerLocation').textContent = activeArt.location || 'OKU Timur';
-                    document.getElementById('readerDate').textContent = activeArt.date || '';
-                    document.getElementById('readerViews').textContent = `${Number(activeArt.views || 0)} kali dibaca`;
-                    document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(activeArt.content || activeArt.summary || '');
-                }
-            }
-        }
-
-        // Terapkan komentar baru secara langsung dari payload Realtime
-        function applyRealtimeCommentPayload(payload) {
-            if (!payload || payload.eventType !== 'INSERT' || !payload.new) return;
-            const row = payload.new;
-            const artId = Number(row.article_id);
-            if (!artId) return;
-
-            if (!Array.isArray(commentsMap[artId])) {
-                commentsMap[artId] = [];
-            }
-            const exists = commentsMap[artId].some(c => Number(c.id) === Number(row.id));
-            if (!exists) {
-                commentsMap[artId].unshift({
-                    id: Number(row.id),
-                    author: row.author || 'Pembaca',
-                    text: row.body || '',
-                    time: row.time_label || ''
-                });
-                saveState();
-                if (Number(currentArticleId) === artId) {
-                    renderReaderComments(artId);
-                }
-            }
-        }
-
-        // Terapkan pembaruan konfigurasi portal dari payload Realtime
-        function applyRealtimeConfigPayload(payload) {
-            const row = payload && payload.new;
-            if (!row) return;
-            portalConfig = {
-                heroTitle: row.hero_title || portalConfig.heroTitle,
-                heroSubtitle: row.hero_subtitle || portalConfig.heroSubtitle
-            };
-            if (row.admin_pass) {
-                adminPass = row.admin_pass;
+            const idx = newsList.findIndex(n => Number(n.id) === Number(mapped.id));
+            if (idx !== -1) {
+                newsList[idx] = { ...newsList[idx], ...mapped };
+            } else {
+                newsList.unshift(mapped);
             }
             saveState();
-            renderHeroSlides();
+
+            if (Number(currentArticleId) === Number(mapped.id)) {
+                document.getElementById('readerTitle').textContent = mapped.title || '';
+                document.getElementById('readerLocation').textContent = mapped.location || 'OKU Timur';
+                document.getElementById('readerDate').textContent = mapped.date || '';
+                document.getElementById('readerViews').textContent = `${Number(mapped.views || 0)} kali dibaca`;
+                document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(mapped.content || mapped.summary || '');
+                const catBadge = document.getElementById('readerCategory');
+                if (catBadge) {
+                    catBadge.textContent = mapped.category || 'Berita';
+                    catBadge.className = `px-3 py-1 rounded-full font-bold text-white ${getCategoryColor(mapped.category)}`;
+                }
+                const readerImg = document.getElementById('readerImage');
+                const nextImgSrc = mapped.image || 'https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur';
+                if (readerImg && readerImg.getAttribute('src') !== nextImgSrc) {
+                    readerImg.src = nextImgSrc;
+                }
+            } else if (!currentArticleId && !pendingUrlArticleId) {
+                renderPortal();
+            }
         }
 
-        // Ambil snapshot data awal dari Supabase
         async function fetchCloudSnapshot() {
-            if (!supabaseClient) return;
+            if (!supabaseClient || isFetchingSnapshot) return;
+            isFetchingSnapshot = true;
             const prevScrollY = window.scrollY;
             try {
                 const targetLookupId = currentArticleId || pendingUrlArticleId;
@@ -787,7 +842,6 @@
                     newsList = [...INITIAL_NEWS];
                 }
 
-                // Pastikan artikel yang diminta langsung lewat URL tetap tersedia meski belum masuk urutan teratas
                 if (directArticleRes && directArticleRes.data) {
                     const directArt = mapRowToArticle(directArticleRes.data);
                     if (directArt && directArt.id) {
@@ -827,625 +881,104 @@
                 }
 
                 saveState();
-                renderPortal();
-                renderHeroSlides();
 
-                // Jika halaman dibuka langsung lewat link #berita-<id>, buka artikelnya tanpa kembali ke beranda
                 const desiredArticleId = pendingUrlArticleId || currentArticleId;
                 if (desiredArticleId) {
                     const matchedArt = newsList.find(n => Number(n.id) === Number(desiredArticleId));
                     if (matchedArt) {
                         const targetIdToOpen = Number(matchedArt.id);
                         pendingUrlArticleId = null;
-                        isSyncingFromUrl = true;
-                        openArticle(targetIdToOpen);
-                        isSyncingFromUrl = false;
+                        lastFailedArticleId = null;
+                        if (Number(currentArticleId) !== targetIdToOpen) {
+                            isSyncingFromUrl = true;
+                            openArticle(targetIdToOpen, { skipViewIncrement: false, preserveScroll: true });
+                            isSyncingFromUrl = false;
+                        } else {
+                            document.getElementById('readerTitle').textContent = matchedArt.title || '';
+                            document.getElementById('readerLocation').textContent = matchedArt.location || 'OKU Timur';
+                            document.getElementById('readerDate').textContent = matchedArt.date || '';
+                            document.getElementById('readerViews').textContent = `${Number(matchedArt.views || 0)} kali dibaca`;
+                            document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(matchedArt.content || matchedArt.summary || '');
+                            renderReaderComments(targetIdToOpen);
+                        }
+                    } else {
+                        lastFailedArticleId = Number(desiredArticleId);
+                        pendingUrlArticleId = null;
+                        renderPortal();
                     }
-                }
-
-                if (currentArticleId) {
-                    const activeArt = newsList.find(n => Number(n.id) === Number(currentArticleId));
-                    if (activeArt) {
-                        document.getElementById('readerTitle').textContent = activeArt.title || '';
-                        document.getElementById('readerLocation').textContent = activeArt.location || 'OKU Timur';
-                        document.getElementById('readerDate').textContent = activeArt.date || '';
-                        document.getElementById('readerViews').textContent = `${Number(activeArt.views || 0)} kali dibaca`;
-                        document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(activeArt.content || activeArt.summary || '');
-                        renderReaderComments(currentArticleId);
+                } else {
+                    renderPortal();
+                    renderHeroSlides();
+                    if (prevScrollY > 0 && hasUserInteracted) {
+                        window.scrollTo({ top: prevScrollY, behavior: 'instant' });
                     }
-                } else if (prevScrollY > 0 && hasUserInteracted) {
-                    window.scrollTo({ top: prevScrollY, behavior: 'instant' });
                 }
 
                 setCloudBadge('live', 'Realtime');
             } catch (err) {
                 setCloudBadge('error', 'Error DB');
+                if (pendingUrlArticleId) {
+                    lastFailedArticleId = Number(pendingUrlArticleId);
+                    pendingUrlArticleId = null;
+                }
                 if (isAdminAuthenticated) {
                     showToast(`Gagal memuat Supabase: ${err && err.message ? err.message : 'Periksa koneksi/tabel'}`);
                 }
+            } finally {
+                isFetchingSnapshot = false;
             }
         }
 
         function scheduleCloudRefresh() {
             clearTimeout(fetchDebounceTimer);
-            fetchDebounceTimer = setTimeout(fetchCloudSnapshot, 250);
+            fetchDebounceTimer = setTimeout(() => {
+                fetchCloudSnapshot();
+            }, 250);
         }
 
-        // Deteksi apakah WebSocket diblokir oleh sandbox/Canvas
-        function checkWebSocketBlocked() {
-            try {
-                if (typeof window.WebSocket !== 'function') {
-                    return true;
-                }
-                const origin = String(window.location.origin || '').toLowerCase();
-                if (!origin || origin === 'null' || window.location.protocol === 'about:') {
-                    return true;
-                }
-                // Deteksi iframe sandbox / Canvas yang membatasi WebSocket
-                if (window.frameElement && window.frameElement.hasAttribute('sandbox')) {
-                    const sandboxAttr = String(window.frameElement.getAttribute('sandbox') || '').toLowerCase();
-                    if (!sandboxAttr.includes('allow-same-origin')) {
-                        return true;
-                    }
-                }
-                return false;
-            } catch (e) {
-                return true;
-            }
-        }
-
-        // Jalankan sinkronisasi berkala sebagai fallback saat WebSocket tidak diizinkan oleh Canvas
-        function startCloudPollingFallback() {
-            if (pollingTimer) return;
-            isRealtimeSocketBlocked = true;
-            setCloudBadge('live', 'Auto-Sync');
-            pollingTimer = setInterval(() => {
-                if (!document.hidden && supabaseClient) {
-                    fetchCloudSnapshot();
-                }
-            }, 4000);
-        }
-
-        // Tangkap error WebSocket global agar tidak menghentikan sinkronisasi di lingkungan Canvas
-        window.addEventListener('error', (event) => {
-            const msg = String((event && event.message) || '');
-            if (/websocket|wss:\/\//i.test(msg)) {
-                event.preventDefault();
-                startCloudPollingFallback();
-            }
-        }, true);
-
-        // Cegah RealtimeClient milik Supabase memicu SecurityError saat WebSocket diblokir di Canvas
-        function patchSupabaseRealtimeForCanvas(client) {
-            if (!client || !client.realtime) return false;
-            try {
-                const rt = client.realtime;
-                const origConnect = typeof rt.connect === 'function' ? rt.connect.bind(rt) : null;
-                rt.connect = function safeConnect(...args) {
-                    if (isRealtimeSocketBlocked) {
-                        return;
-                    }
-                    try {
-                        // Uji konstruktor WebSocket dengan URL dummy/nyata di dalam try/catch
-                        const probeUrl = (typeof rt.endPointURL === 'function')
-                            ? rt.endPointURL()
-                            : `${SUPABASE_CONFIG.URL.replace(/^http/i, 'ws')}/realtime/v1/websocket`;
-                        const probeSocket = new window.WebSocket(probeUrl);
-                        probeSocket.close();
-                        if (origConnect) {
-                            return origConnect(...args);
-                        }
-                    } catch (wsErr) {
-                        startCloudPollingFallback();
-                    }
-                };
-                return true;
-            } catch (e) {
-                startCloudPollingFallback();
-                return false;
-            }
-        }
-
-        // Inisialisasi Supabase client & langganan Realtime instan (dengan fallback aman di Canvas)
         function initSupabaseRealtime() {
-            const cleanUrl = String(SUPABASE_CONFIG.URL || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
-            const cleanKey = String(SUPABASE_CONFIG.ANON_KEY || '').trim();
-
-            if (!cleanUrl || !cleanKey || !window.supabase || typeof window.supabase.createClient !== 'function') {
-                setCloudBadge('error', 'Belum Terhubung');
+            const url = String(SUPABASE_CONFIG.URL || '').trim().replace(/\/+$/, '');
+            const key = String(SUPABASE_CONFIG.ANON_KEY || '').trim();
+            if (!url || !key || !window.supabase || typeof window.supabase.createClient !== 'function') {
+                setCloudBadge('local', 'Lokal');
                 return;
             }
-
             try {
-                supabaseClient = window.supabase.createClient(cleanUrl, cleanKey);
-
-                if (checkWebSocketBlocked()) {
-                    isRealtimeSocketBlocked = true;
-                }
+                supabaseClient = window.supabase.createClient(url, key, {
+                    realtime: { params: { eventsPerSecond: 10 } }
+                });
                 patchSupabaseRealtimeForCanvas(supabaseClient);
-
                 fetchCloudSnapshot();
 
-                if (isRealtimeSocketBlocked) {
-                    startCloudPollingFallback();
-                    return;
-                }
-
-                if (realtimeChannel) {
+                if (realtimeChannel && typeof supabaseClient.removeChannel === 'function') {
                     supabaseClient.removeChannel(realtimeChannel);
                 }
-
                 realtimeChannel = supabaseClient
                     .channel('jelajah-oku-timur-live')
                     .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, (payload) => {
-                        applyRealtimeNewsPayload(payload);
+                        if (isAdminAuthenticated) showToast('Data berita diperbarui');
+                        applyRealtimeNewsChange(payload);
+                    })
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
                         scheduleCloudRefresh();
                     })
-                    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'comments' }, (payload) => {
-                        applyRealtimeCommentPayload(payload);
-                    })
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, (payload) => {
-                        applyRealtimeConfigPayload(payload);
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, () => {
+                        scheduleCloudRefresh();
                     })
                     .subscribe((status) => {
                         if (status === 'SUBSCRIBED') {
                             setCloudBadge('live', 'Realtime');
                         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-                            startCloudPollingFallback();
+                            isRealtimeSocketBlocked = true;
+                            startPollingFallback();
                         }
                     });
-            } catch (err) {
-                startCloudPollingFallback();
+            } catch (e) {
+                isRealtimeSocketBlocked = true;
+                startPollingFallback();
             }
         }
 
-        async function upsertArticleToCloud(article) {
-            if (!supabaseClient || !article) return;
-            try {
-                const { error } = await supabaseClient
-                    .from('news')
-                    .upsert(mapArticleToRow(article), { onConflict: 'id' });
-                if (error) throw error;
-                setCloudBadge('live', 'Realtime');
-            } catch (err) {
-                setCloudBadge('error', 'Gagal Simpan');
-                showToast(`Gagal simpan ke Supabase: ${err && err.message ? err.message : 'Izin/tabel bermasalah'}`);
-            }
-        }
-
-        async function deleteArticleFromCloud(id) {
-            if (!supabaseClient || id === undefined || id === null) return;
-            try {
-                const { error } = await supabaseClient
-                    .from('news')
-                    .delete()
-                    .eq('id', Number(id));
-                if (error) throw error;
-                setCloudBadge('live', 'Realtime');
-            } catch (err) {
-                setCloudBadge('error', 'Gagal Hapus');
-                showToast(`Gagal hapus di Supabase: ${err && err.message ? err.message : 'Izin/tabel bermasalah'}`);
-            }
-        }
-
-        async function insertCommentToCloud(articleId, comment) {
-            if (!supabaseClient || !articleId || !comment) return;
-            try {
-                const { error } = await supabaseClient
-                    .from('comments')
-                    .insert({
-                        id: Number(comment.id),
-                        article_id: Number(articleId),
-                        author: comment.author,
-                        body: comment.text,
-                        time_label: comment.time
-                    });
-                if (error) throw error;
-            } catch (err) {
-                if (isAdminAuthenticated) {
-                    showToast(`Komentar gagal tersimpan di cloud: ${err && err.message ? err.message : ''}`);
-                }
-            }
-        }
-
-        async function saveConfigToCloud() {
-            if (!supabaseClient) return;
-            try {
-                const { error } = await supabaseClient
-                    .from('portal_config')
-                    .upsert({
-                        id: 'main',
-                        hero_title: portalConfig.heroTitle,
-                        hero_subtitle: portalConfig.heroSubtitle,
-                        admin_pass: adminPass,
-                        updated_at: new Date().toISOString()
-                    }, { onConflict: 'id' });
-                if (error) throw error;
-                setCloudBadge('live', 'Realtime');
-            } catch (err) {
-                setCloudBadge('error', 'Gagal Config');
-                showToast(`Gagal simpan pengaturan: ${err && err.message ? err.message : ''}`);
-            }
-        }
-
-        // Warna badge kategori
-        function getCategoryColor(catName) {
-            const found = CATEGORY_META.find(c => c.name.toLowerCase() === String(catName || '').toLowerCase());
-            return found ? found.color : 'bg-blue-600';
-        }
-
-        // Navigasi kategori dari menu atau strip kategori
-        function selectCategory(catName) {
-            pendingUrlArticleId = null;
-            activeCategory = catName || 'Semua';
-            if (currentArticleId) {
-                currentArticleId = null;
-                document.getElementById('articleReaderView').classList.add('hidden');
-                document.getElementById('portalHomeView').classList.remove('hidden');
-            }
-            renderPortal();
-            syncUrlLocation();
-        }
-
-        // Sinkronisasi input pencarian desktop & mobile
-        function syncSearch(val) {
-            searchTerm = String(val || '').trim().toLowerCase();
-            const topInp = document.getElementById('topSearchInput');
-            const mobInp = document.getElementById('mobileSearchInput');
-            if (topInp && topInp.value !== val) topInp.value = val;
-            if (mobInp && mobInp.value !== val) mobInp.value = val;
-            renderPortal();
-        }
-
-        // Scroll ke bagian semua berita
-        function scrollToAllNews() {
-            const sec = document.getElementById('allNewsSection');
-            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-
-        // Render menu navigasi atas & strip ikon kategori
-        function renderNavigationAndCategories() {
-            const navEl = document.getElementById('topDesktopNav');
-            if (navEl) {
-                const navItems = ['Beranda', 'Budaya', 'Pemerintahan', 'Olahraga', 'Teknologi', 'Kuliner'];
-                navEl.innerHTML = navItems.map(item => {
-                    const isHome = item === 'Beranda';
-                    const isActive = isHome
-                        ? activeCategory === 'Semua' && !currentArticleId
-                        : activeCategory.toLowerCase() === item.toLowerCase();
-                    const cls = isActive
-                        ? 'px-3.5 py-1.5 rounded-full bg-blue-600 text-white text-xs font-bold transition'
-                        : 'px-3.5 py-1.5 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition';
-                    const targetCat = isHome ? 'Semua' : item;
-                    return `<button type="button" onclick="selectCategory('${escapeHtml(targetCat)}')" class="${cls}">${escapeHtml(item)}</button>`;
-                }).join('');
-            }
-
-            const stripEl = document.getElementById('categoryIconStrip');
-            if (stripEl) {
-                stripEl.innerHTML = CATEGORY_META.map(cat => {
-                    const active = activeCategory.toLowerCase() === cat.name.toLowerCase();
-                    return `
-                        <button type="button" onclick="selectCategory('${escapeHtml(cat.name)}')"
-                            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 ${active
-                                ? 'bg-blue-600 text-white shadow-xs'
-                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'}">
-                            <span class="w-6 h-6 rounded-lg ${cat.color} text-white inline-flex items-center justify-center">
-                                <i data-lucide="${cat.icon}" class="w-3.5 h-3.5"></i>
-                            </span>
-                            <span>${escapeHtml(cat.name)}</span>
-                        </button>
-                    `;
-                }).join('');
-            }
-        }
-
-        // Render slide hero banner
-        function renderHeroSlides() {
-            const track = document.getElementById('heroSlidesTrack');
-            const dots = document.getElementById('heroDots');
-            if (!track || !dots) return;
-
-            const safeIndex = ((heroIndex % HERO_SLIDES.length) + HERO_SLIDES.length) % HERO_SLIDES.length;
-            const slide = HERO_SLIDES[safeIndex];
-            const titleMain = safeIndex === 0 ? (portalConfig.heroTitle || 'Jelajah OKU Timur') : (slide.titlePrefix + slide.titleHighlight);
-            const subtitleMain = safeIndex === 0 ? (portalConfig.heroSubtitle || slide.subtitle) : slide.subtitle;
-
-            track.innerHTML = `
-                <div class="relative w-full h-full">
-                    <img src="${escapeHtml(slide.image)}" alt="${escapeHtml(titleMain)}"
-                        onerror="this.src='https://placehold.co/1400x600/0f2942/ffffff?text=Jelajah+OKU+Timur'"
-                        class="w-full h-full object-cover object-center">
-                    <div class="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-900/60 to-slate-900/25"></div>
-                    <div class="relative z-10 h-full flex flex-col justify-center px-6 sm:px-10 md:px-14 max-w-2xl text-white">
-                        <span class="inline-flex items-center gap-1.5 w-fit px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs text-[11px] font-bold tracking-wide mb-3 border border-white/20">
-                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-300"></i>
-                            <span>${escapeHtml(slide.badge)}</span>
-                        </span>
-                        <h1 class="font-display font-extrabold text-3xl sm:text-4xl md:text-5xl leading-tight mb-3">
-                            ${escapeHtml(titleMain)}
-                        </h1>
-                        <p class="text-xs sm:text-sm md:text-base text-slate-200 mb-5 max-w-xl">
-                            ${escapeHtml(subtitleMain)}
-                        </p>
-                        <div>
-                            <button type="button" onclick="scrollToAllNews()"
-                                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold shadow-md transition">
-                                <span>${escapeHtml(slide.cta)}</span>
-                                <i data-lucide="arrow-right" class="w-4 h-4"></i>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `;
-
-            dots.innerHTML = HERO_SLIDES.map((_, idx) => `
-                <button type="button" onclick="goToHeroSlide(${idx})" aria-label="Slide ${idx + 1}"
-                    class="h-2 rounded-full transition-all ${idx === safeIndex ? 'w-6 bg-white' : 'w-2 bg-white/45'}"></button>
-            `).join('');
-
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-        function goToHeroSlide(idx) {
-            heroIndex = idx;
-            renderHeroSlides();
-            restartHeroTimer();
-        }
-
-        function nextHeroSlide() {
-            heroIndex = (heroIndex + 1) % HERO_SLIDES.length;
-            renderHeroSlides();
-            restartHeroTimer();
-        }
-
-        function prevHeroSlide() {
-            heroIndex = (heroIndex - 1 + HERO_SLIDES.length) % HERO_SLIDES.length;
-            renderHeroSlides();
-            restartHeroTimer();
-        }
-
-        function restartHeroTimer() {
-            clearInterval(heroTimer);
-            heroTimer = setInterval(() => {
-                heroIndex = (heroIndex + 1) % HERO_SLIDES.length;
-                renderHeroSlides();
-            }, 6500);
-        }
-
-        // Filter berita berdasarkan kategori dan kata kunci
-        function getFilteredNews() {
-            return newsList.filter(item => {
-                const matchCat = activeCategory === 'Semua' || String(item.category || '').toLowerCase() === activeCategory.toLowerCase();
-                if (!matchCat) return false;
-                if (!searchTerm) return true;
-                const hay = `${item.title || ''} ${item.category || ''} ${item.location || ''} ${item.summary || ''}`.toLowerCase();
-                return hay.includes(searchTerm);
-            });
-        }
-
-        // Render seluruh bagian portal berita
-        function renderPortal() {
-            renderNavigationAndCategories();
-
-            const filtered = getFilteredNews();
-            const featuredSlot = document.getElementById('featuredArticleSlot');
-            const middleSlot = document.getElementById('middleNewsSlot');
-            const popularSlot = document.getElementById('popularNewsList');
-            const gridSlot = document.getElementById('allNewsGrid');
-            const headingEl = document.getElementById('allNewsHeading');
-            const badgeEl = document.getElementById('newsCounterBadge');
-
-            if (headingEl) {
-                headingEl.textContent = activeCategory === 'Semua'
-                    ? 'Kabar Terbaru OKU Timur'
-                    : `Berita ${activeCategory} — OKU Timur`;
-            }
-            if (badgeEl) {
-                badgeEl.textContent = `${filtered.length} Berita`;
-            }
-
-            if (featuredSlot) {
-                const mainArt = filtered[0];
-                if (!mainArt) {
-                    featuredSlot.innerHTML = '<div class="bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-sm text-slate-500">Belum ada berita yang cocok.</div>';
-                } else {
-                    featuredSlot.innerHTML = `
-                        <div onclick="openArticle(${mainArt.id})"
-                            class="group bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs hover:shadow-md transition cursor-pointer h-full flex flex-col">
-                            <div class="relative aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <img src="${escapeHtml(mainArt.image)}" alt="${escapeHtml(mainArt.title)}"
-                                    onerror="this.src='https://placehold.co/900x540/1e3a8a/ffffff?text=Jelajah+OKU+Timur'"
-                                    class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-300">
-                                <span class="absolute top-3 left-3 px-3 py-1 rounded-full text-[11px] font-bold text-white ${getCategoryColor(mainArt.category)}">
-                                    ${escapeHtml(mainArt.category)}
-                                </span>
-                            </div>
-                            <div class="p-4 sm:p-5 flex-1 flex flex-col justify-between">
-                                <div>
-                                    <h3 class="font-display font-extrabold text-lg sm:text-xl text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 leading-snug mb-2">
-                                        ${escapeHtml(mainArt.title)}
-                                    </h3>
-                                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 line-clamp-2">
-                                        ${escapeHtml(mainArt.summary)}
-                                    </p>
-                                </div>
-                                <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-                                    <span>${escapeHtml(mainArt.location || 'OKU Timur')}</span>
-                                    <span>${escapeHtml(mainArt.date)} • ${Number(mainArt.views || 0)} dibaca</span>
-                                </div>
-                            </div>
-                        </div>
-                    `;
-                }
-            }
-
-            if (middleSlot) {
-                const midItems = filtered.slice(1, 3);
-                middleSlot.innerHTML = midItems.map(item => `
-                    <div onclick="openArticle(${item.id})"
-                        class="group bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3.5 hover:border-blue-400 dark:hover:border-sky-600 transition cursor-pointer">
-                        <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}"
-                            onerror="this.src='https://placehold.co/320x220/0f172a/ffffff?text=OKU+Timur'"
-                            class="w-24 h-24 sm:w-28 sm:h-24 rounded-xl object-cover shrink-0 bg-slate-100 dark:bg-slate-800">
-                        <div class="min-w-0 flex-1">
-                            <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${getCategoryColor(item.category)} mb-1.5">
-                                ${escapeHtml(item.category)}
-                            </span>
-                            <h4 class="font-display font-bold text-sm text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 line-clamp-2 leading-snug mb-1">
-                                ${escapeHtml(item.title)}
-                            </h4>
-                            <p class="text-[11px] text-slate-400">
-                                ${escapeHtml(item.date)} • ${Number(item.views || 0)} views
-                            </p>
-                        </div>
-                    </div>
-                `).join('');
-            }
-
-            if (popularSlot) {
-                const popularSorted = [...newsList]
-                    .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
-                    .slice(0, 4);
-                popularSlot.innerHTML = popularSorted.map((item, idx) => `
-                    <div onclick="openArticle(${item.id})"
-                        class="group flex items-start gap-3 cursor-pointer">
-                        <span class="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                            ${idx + 1}
-                        </span>
-                        <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}"
-                            onerror="this.src='https://placehold.co/160x120/0f172a/ffffff?text=OKU'"
-                            class="w-14 h-12 rounded-lg object-cover shrink-0 bg-slate-100 dark:bg-slate-800">
-                        <div class="min-w-0 flex-1">
-                            <h5 class="font-bold text-xs text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-sky-400 line-clamp-2 leading-snug">
-                                ${escapeHtml(item.title)}
-                            </h5>
-                            <span class="text-[11px] text-slate-400">${Number(item.views || 0)} dibaca</span>
-                        </div>
-                    </div>
-                `).join('');
-            }
-
-            if (gridSlot) {
-                if (!filtered.length) {
-                    gridSlot.innerHTML = '<div class="col-span-full bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">Tidak ada berita ditemukan.</div>';
-                } else {
-                    gridSlot.innerHTML = filtered.map(item => `
-                        <div onclick="openArticle(${item.id})"
-                            class="group bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs hover:shadow-md transition cursor-pointer flex flex-col">
-                            <div class="relative aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}"
-                                    onerror="this.src='https://placehold.co/700x450/0f172a/ffffff?text=Jelajah+OKU+Timur'"
-                                    class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-300">
-                                <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${getCategoryColor(item.category)}">
-                                    ${escapeHtml(item.category)}
-                                </span>
-                            </div>
-                            <div class="p-4 flex-1 flex flex-col justify-between">
-                                <div>
-                                    <h3 class="font-display font-bold text-base text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 line-clamp-2 leading-snug mb-1.5">
-                                        ${escapeHtml(item.title)}
-                                    </h3>
-                                    <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
-                                        ${escapeHtml(item.summary)}
-                                    </p>
-                                </div>
-                                <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-                                    <span>${escapeHtml(item.location || 'OKU Timur')}</span>
-                                    <span>${escapeHtml(item.date)} • ${Number(item.views || 0)}</span>
-                                </div>
-                            </div>
-                        </div>
-                    `).join('');
-                }
-            }
-
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-        // Reset form tulis/edit artikel ke kondisi awal
-        function resetWriteFormState() {
-            editingArticleId = null;
-            const form = document.getElementById('adminWriteForm');
-            if (form) form.reset();
-            setDefaultDate();
-            const docStatus = document.getElementById('docImportStatus');
-            if (docStatus) {
-                docStatus.textContent = 'Baris pertama otomatis dipakai sebagai judul jika judul masih kosong.';
-            }
-            const banner = document.getElementById('adminEditBanner');
-            if (banner) banner.classList.add('hidden');
-            const submitBtn = document.getElementById('adminSubmitBtn');
-            if (submitBtn) submitBtn.textContent = 'Publikasikan Berita';
-        }
-
-        // Batalkan mode edit artikel
-        function cancelEditArticle() {
-            resetWriteFormState();
-            showToast('Mode edit dibatalkan');
-        }
-
-        // Konversi format tanggal tampilan ke input type="date" (YYYY-MM-DD)
-        function parseDisplayDateToIso(dateStr) {
-            const cleaned = String(dateStr || '').trim();
-            if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
-            const monthMap = {
-                jan: '01', feb: '02', mar: '03', apr: '04', mei: '05', jun: '06',
-                jul: '07', agu: '08', sep: '09', okt: '10', nov: '11', des: '12'
-            };
-            const parts = cleaned.split(/\s+/);
-            if (parts.length === 3) {
-                const day = String(parts[0]).padStart(2, '0');
-                const mon = monthMap[String(parts[1]).slice(0, 3).toLowerCase()];
-                const year = parts[2];
-                if (mon && /^\d{4}$/.test(year)) {
-                    return `${year}-${mon}-${day}`;
-                }
-            }
-            return new Date().toISOString().slice(0, 10);
-        }
-
-        // Muat artikel ke form editor untuk diedit
-        function startEditArticle(id) {
-            const art = newsList.find(item => Number(item.id) === Number(id));
-            if (!art) return;
-
-            editingArticleId = Number(art.id);
-            switchAdminTab('write');
-
-            document.getElementById('adminTitleInput').value = art.title || '';
-            const catSelect = document.getElementById('adminCategoryInput');
-            if (catSelect) {
-                const exists = [...catSelect.options].some(opt => opt.value === art.category);
-                catSelect.value = exists ? art.category : 'Budaya';
-            }
-            document.getElementById('adminLocationInput').value = art.location || 'OKU Timur';
-            document.getElementById('adminDateInput').value = parseDisplayDateToIso(art.date);
-            document.getElementById('adminImageInput').value = art.image || '';
-            document.getElementById('adminBodyInput').value = htmlToEditableText(art.content || art.summary || '');
-
-            const banner = document.getElementById('adminEditBanner');
-            if (banner) banner.classList.remove('hidden');
-            const submitBtn = document.getElementById('adminSubmitBtn');
-            if (submitBtn) submitBtn.textContent = 'Simpan Perubahan';
-
-            showToast('Artikel dimuat ke editor');
-        }
-
-        // Tampilkan toast notifikasi (hanya saat mode Admin aktif atau pesan khusus admin)
-        function showToast(message) {
-            if (!isAdminAuthenticated) return;
-            const toast = document.getElementById('toastBanner');
-            if (!toast) return;
-            toast.textContent = message;
-            toast.classList.remove('hidden');
-            clearTimeout(window.__toastTimer);
-            window.__toastTimer = setTimeout(() => {
-                toast.classList.add('hidden');
-            }, 2600);
-        }
-
-        // Sinkronkan URL hash agar tautan artikel & kategori bisa dibagikan langsung
         function syncUrlLocation() {
             if (isSyncingFromUrl) return;
             try {
@@ -1457,32 +990,328 @@
                 } else if (activeCategory && activeCategory !== 'Semua') {
                     nextHash = `#kategori-${encodeURIComponent(activeCategory.toLowerCase())}`;
                 }
-                if (window.location.hash !== nextHash) {
-                    history.replaceState(null, '', nextHash || window.location.pathname + window.location.search);
+                const currentHash = String(window.location.hash || '');
+                if (currentHash !== nextHash) {
+                    if (!nextHash && !currentHash) return;
+                    history.replaceState(null, '', nextHash || (window.location.pathname + window.location.search));
                 }
             } catch (e) {}
         }
 
-        // Buka artikel secara instan dan perbarui tampilan pembaca
-        function openArticle(id) {
+        function renderNavigationAndCategories() {
+            const topNav = document.getElementById('topDesktopNav');
+            if (topNav) {
+                const items = ['Beranda', 'Budaya', 'Pemerintahan', 'Olahraga', 'Teknologi', 'Kuliner'];
+                topNav.innerHTML = items.map(label => {
+                    const cat = label === 'Beranda' ? 'Semua' : label;
+                    const isActive = !currentArticleId && activeCategory === cat;
+                    return `<button type="button" onclick="selectCategory('${cat}')"
+                        class="px-3 py-1.5 rounded-full transition ${isActive
+                            ? 'bg-blue-600 text-white font-bold shadow-2xs'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'}">${escapeHtml(label)}</button>`;
+                }).join('');
+            }
+
+            const strip = document.getElementById('categoryIconStrip');
+            if (strip) {
+                strip.innerHTML = CATEGORY_META.map(cat => {
+                    const isActive = !currentArticleId && activeCategory === cat.name;
+                    return `<button type="button" onclick="selectCategory('${cat.name}')"
+                        class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition ${isActive
+                            ? 'bg-blue-600 text-white shadow-2xs'
+                            : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}">
+                        <span class="w-6 h-6 rounded-lg ${cat.color} text-white flex items-center justify-center">
+                            <i data-lucide="${cat.icon}" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <span>${escapeHtml(cat.name)}</span>
+                    </button>`;
+                }).join('');
+            }
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function renderHeroSlides() {
+            const track = document.getElementById('heroSlidesTrack');
+            const dots = document.getElementById('heroDots');
+            if (!track) return;
+
+            track.innerHTML = HERO_SLIDES.map((slide, idx) => {
+                const activeClass = idx === heroIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none';
+                const headingTitle = idx === 0 ? (portalConfig.heroTitle || `${slide.titlePrefix}${slide.titleHighlight}`) : `${slide.titlePrefix}${slide.titleHighlight}`;
+                const subText = idx === 0 ? (portalConfig.heroSubtitle || slide.subtitle) : slide.subtitle;
+                return `<div class="absolute inset-0 transition-opacity duration-500 ${activeClass}">
+                    <img src="${escapeHtml(slide.image)}" alt="${escapeHtml(headingTitle)}" class="w-full h-full object-cover">
+                    <div class="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-slate-950/20"></div>
+                    <div class="relative z-10 h-full max-w-4xl mx-auto px-6 sm:px-10 flex flex-col justify-center items-start text-white">
+                        <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs mb-3">
+                            ${escapeHtml(slide.badge)}
+                        </span>
+                        <h1 class="font-display font-extrabold text-3xl sm:text-5xl leading-tight mb-3 max-w-2xl">
+                            ${escapeHtml(headingTitle)}
+                        </h1>
+                        <p class="text-xs sm:text-base text-slate-200 max-w-xl mb-5">
+                            ${escapeHtml(subText)}
+                        </p>
+                        <button type="button" onclick="scrollToAllNews()"
+                            class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-extrabold transition shadow-md">
+                            ${escapeHtml(slide.cta)}
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+
+            if (dots) {
+                dots.innerHTML = HERO_SLIDES.map((_, idx) => {
+                    const active = idx === heroIndex ? 'w-6 bg-white' : 'w-2 bg-white/50';
+                    return `<button type="button" onclick="goToHeroSlide(${idx})" aria-label="Slide ${idx + 1}" class="h-2 rounded-full transition-all ${active}"></button>`;
+                }).join('');
+            }
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function goToHeroSlide(idx) {
+            heroIndex = (idx + HERO_SLIDES.length) % HERO_SLIDES.length;
+            renderHeroSlides();
+            restartHeroTimer();
+        }
+
+        function nextHeroSlide() {
+            goToHeroSlide(heroIndex + 1);
+        }
+
+        function prevHeroSlide() {
+            goToHeroSlide(heroIndex - 1);
+        }
+
+        function restartHeroTimer() {
+            clearInterval(heroTimer);
+            heroTimer = setInterval(() => {
+                heroIndex = (heroIndex + 1) % HERO_SLIDES.length;
+                renderHeroSlides();
+            }, 6500);
+        }
+
+        function getFilteredNews() {
+            const q = String(searchTerm || '').trim().toLowerCase();
+            return newsList.filter(item => {
+                const matchCat = activeCategory === 'Semua' || String(item.category || '').toLowerCase() === activeCategory.toLowerCase();
+                const matchQuery = !q ||
+                    String(item.title || '').toLowerCase().includes(q) ||
+                    String(item.summary || '').toLowerCase().includes(q) ||
+                    String(item.location || '').toLowerCase().includes(q) ||
+                    String(item.category || '').toLowerCase().includes(q);
+                return matchCat && matchQuery;
+            });
+        }
+
+        function renderPortal() {
+            renderNavigationAndCategories();
+
+            const filtered = getFilteredNews();
+            const featuredSlot = document.getElementById('featuredArticleSlot');
+            const middleSlot = document.getElementById('middleNewsSlot');
+            const popularSlot = document.getElementById('popularNewsList');
+            const allGrid = document.getElementById('allNewsGrid');
+            const heading = document.getElementById('allNewsHeading');
+            const counter = document.getElementById('newsCounterBadge');
+
+            if (heading) {
+                heading.textContent = activeCategory === 'Semua'
+                    ? 'Kabar Terbaru OKU Timur'
+                    : `Berita ${activeCategory} — OKU Timur`;
+            }
+            if (counter) {
+                counter.textContent = `${filtered.length} Berita`;
+            }
+
+            if (featuredSlot) {
+                const lead = filtered[0] || newsList[0];
+                if (lead) {
+                    const imgSrc = lead.image || 'https://placehold.co/900x540/1e3a8a/ffffff?text=Jelajah+OKU+Timur';
+                    featuredSlot.innerHTML = `<div onclick="openArticle(${Number(lead.id)})"
+                        class="group cursor-pointer bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs hover:shadow-md transition h-full flex flex-col">
+                        <div class="relative aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(lead.title)}"
+                                onerror="this.src='https://placehold.co/900x540/1e3a8a/ffffff?text=Jelajah+OKU+Timur'"
+                                class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-300">
+                            <span class="absolute top-3 left-3 px-3 py-1 rounded-full text-[11px] font-bold text-white ${getCategoryColor(lead.category)}">
+                                ${escapeHtml(lead.category || 'Berita')}
+                            </span>
+                        </div>
+                        <div class="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                            <div>
+                                <h3 class="font-display font-extrabold text-lg sm:text-xl text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition leading-snug mb-2">
+                                    ${escapeHtml(lead.title)}
+                                </h3>
+                                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2">
+                                    ${escapeHtml(lead.summary || htmlToEditableText(lead.content).slice(0, 140))}
+                                </p>
+                            </div>
+                            <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                                <span>${escapeHtml(lead.location || 'OKU Timur')}</span>
+                                <span>${escapeHtml(lead.date || '')} • ${Number(lead.views || 0)} dibaca</span>
+                            </div>
+                        </div>
+                    </div>`;
+                } else {
+                    featuredSlot.innerHTML = '';
+                }
+            }
+
+            if (middleSlot) {
+                const mids = filtered.slice(1, 3);
+                middleSlot.innerHTML = mids.map(item => {
+                    const imgSrc = item.image || 'https://placehold.co/700x450/0f172a/ffffff?text=Jelajah+OKU+Timur';
+                    return `<div onclick="openArticle(${Number(item.id)})"
+                        class="group cursor-pointer bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 hover:shadow-md transition flex gap-3.5 items-center">
+                        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.title)}"
+                            onerror="this.src='https://placehold.co/700x450/0f172a/ffffff?text=Jelajah+OKU+Timur'"
+                            class="w-24 h-24 sm:w-28 sm:h-24 rounded-xl object-cover shrink-0 bg-slate-100 dark:bg-slate-800">
+                        <div class="min-w-0 flex-1">
+                            <span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${getCategoryColor(item.category)} mb-1.5">
+                                ${escapeHtml(item.category || 'Berita')}
+                            </span>
+                            <h3 class="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 leading-snug">
+                                ${escapeHtml(item.title)}
+                            </h3>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+                                ${escapeHtml(item.date || '')} • ${Number(item.views || 0)} dibaca
+                            </p>
+                        </div>
+                    </div>`;
+                }).join('');
+            }
+
+            if (popularSlot) {
+                const popular = [...newsList].sort((a, b) => Number(b.views || 0) - Number(a.views || 0)).slice(0, 4);
+                popularSlot.innerHTML = popular.map((item, idx) => {
+                    const imgSrc = item.image || 'https://placehold.co/200x200/1e293b/ffffff?text=OKU';
+                    return `<div onclick="openArticle(${Number(item.id)})"
+                        class="group cursor-pointer flex items-center gap-3">
+                        <span class="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                            ${idx + 1}
+                        </span>
+                        <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.title)}"
+                            onerror="this.src='https://placehold.co/200x200/1e293b/ffffff?text=OKU'"
+                            class="w-12 h-12 rounded-xl object-cover shrink-0 bg-slate-100 dark:bg-slate-800">
+                        <div class="min-w-0 flex-1">
+                            <h4 class="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-sky-400 line-clamp-2 leading-snug">
+                                ${escapeHtml(item.title)}
+                            </h4>
+                            <span class="text-[10px] text-slate-400">${Number(item.views || 0)} dibaca</span>
+                        </div>
+                    </div>`;
+                }).join('');
+            }
+
+            if (allGrid) {
+                if (filtered.length === 0) {
+                    allGrid.innerHTML = `<div class="col-span-full bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
+                        Tidak ada berita yang cocok dengan filter atau pencarian saat ini.
+                    </div>`;
+                } else {
+                    allGrid.innerHTML = filtered.map(item => {
+                        const imgSrc = item.image || 'https://placehold.co/700x450/0f172a/ffffff?text=Jelajah+OKU+Timur';
+                        return `<div onclick="openArticle(${Number(item.id)})"
+                            class="group cursor-pointer bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs hover:shadow-md transition flex flex-col">
+                            <div class="aspect-[16/10] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(item.title)}"
+                                    onerror="this.src='https://placehold.co/700x450/0f172a/ffffff?text=Jelajah+OKU+Timur'"
+                                    class="w-full h-full object-cover group-hover:scale-[1.02] transition duration-300">
+                            </div>
+                            <div class="p-4 flex-1 flex flex-col justify-between">
+                                <div>
+                                    <div class="flex items-center justify-between gap-2 mb-2">
+                                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold text-white ${getCategoryColor(item.category)}">
+                                            ${escapeHtml(item.category || 'Berita')}
+                                        </span>
+                                        <span class="text-[11px] text-slate-400">${escapeHtml(item.date || '')}</span>
+                                    </div>
+                                    <h3 class="font-display font-bold text-base text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 mb-1.5">
+                                        ${escapeHtml(item.title)}
+                                    </h3>
+                                    <p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                                        ${escapeHtml(item.summary || htmlToEditableText(item.content).slice(0, 120))}
+                                    </p>
+                                </div>
+                                <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+                                    <span>${escapeHtml(item.location || 'OKU Timur')}</span>
+                                    <span>${Number(item.views || 0)} dibaca</span>
+                                </div>
+                            </div>
+                        </div>`;
+                    }).join('');
+                }
+            }
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function selectCategory(catName) {
+            activeCategory = catName || 'Semua';
+            currentArticleId = null;
+            pendingUrlArticleId = null;
+            lastFailedArticleId = null;
+            document.getElementById('articleReaderView').classList.add('hidden');
+            document.getElementById('portalHomeView').classList.remove('hidden');
+            renderPortal();
+            syncUrlLocation();
+        }
+
+        function syncSearch(val) {
+            searchTerm = val || '';
+            const topInput = document.getElementById('topSearchInput');
+            const mobInput = document.getElementById('mobileSearchInput');
+            if (topInput && topInput.value !== searchTerm) topInput.value = searchTerm;
+            if (mobInput && mobInput.value !== searchTerm) mobInput.value = searchTerm;
+            if (currentArticleId) {
+                currentArticleId = null;
+                document.getElementById('articleReaderView').classList.add('hidden');
+                document.getElementById('portalHomeView').classList.remove('hidden');
+            }
+            renderPortal();
+        }
+
+        function scrollToAllNews() {
+            if (currentArticleId) {
+                backToPortal();
+            }
+            const el = document.getElementById('allNewsSection');
+            if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function openArticle(id, options = {}) {
             const numericId = Number(id);
+            if (!numericId) return;
             const art = newsList.find(item => Number(item.id) === numericId);
             if (!art) {
-                if (numericId) {
+                if (lastFailedArticleId !== numericId) {
                     pendingUrlArticleId = numericId;
-                    if (supabaseClient) {
+                    if (supabaseClient && !isFetchingSnapshot) {
                         fetchCloudSnapshot();
                     }
                 }
                 return;
             }
 
+            const isAlreadyOpen = Number(currentArticleId) === numericId;
             currentArticleId = numericId;
             pendingUrlArticleId = null;
+            lastFailedArticleId = null;
 
-            const currentViews = Number(art.views || 0) + 1;
-            art.views = currentViews;
-            saveState();
+            let currentViews = Number(art.views || 0);
+            if (!isAlreadyOpen && !options.skipViewIncrement) {
+                currentViews += 1;
+                art.views = currentViews;
+                saveState();
+                if (supabaseClient) {
+                    Promise.resolve(
+                        supabaseClient
+                            .from('news')
+                            .update({ views: currentViews })
+                            .eq('id', numericId)
+                    ).catch(() => {});
+                }
+            }
 
             document.getElementById('portalHomeView').classList.add('hidden');
             const readerView = document.getElementById('articleReaderView');
@@ -1498,33 +1327,31 @@
             document.getElementById('readerTitle').textContent = art.title || '';
 
             const readerImg = document.getElementById('readerImage');
-            readerImg.src = art.image || 'https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur';
+            const nextImgSrc = art.image || 'https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur';
+            if (readerImg.getAttribute('src') !== nextImgSrc) {
+                readerImg.src = nextImgSrc;
+            }
             readerImg.alt = art.title || '';
 
             document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(art.content || art.summary || '');
             renderReaderComments(numericId);
             renderNavigationAndCategories();
-            syncUrlLocation();
 
-            if (!isSyncingFromUrl) {
+            const targetHash = `#berita-${numericId}`;
+            if (String(window.location.hash || '') !== targetHash && !isSyncingFromUrl) {
+                syncUrlLocation();
+            }
+
+            if (!isSyncingFromUrl && !options.preserveScroll && !isAlreadyOpen) {
                 window.scrollTo({ top: 0, behavior: 'instant' });
             }
             if (window.lucide) window.lucide.createIcons();
-
-            if (supabaseClient) {
-                supabaseClient
-                    .from('news')
-                    .update({ views: currentViews })
-                    .eq('id', numericId)
-                    .then(() => {})
-                    .catch(() => {});
-            }
         }
 
-        // Kembali ke halaman utama portal
         function backToPortal() {
             currentArticleId = null;
             pendingUrlArticleId = null;
+            lastFailedArticleId = null;
             document.getElementById('articleReaderView').classList.add('hidden');
             document.getElementById('portalHomeView').classList.remove('hidden');
             renderPortal();
@@ -1534,7 +1361,414 @@
             }
         }
 
-        // Baca hash URL saat halaman dimuat atau hash berubah
+        function renderReaderComments(articleId) {
+            const list = Array.isArray(commentsMap[articleId]) ? commentsMap[articleId] : [];
+            const countEl = document.getElementById('readerCommentCount');
+            const container = document.getElementById('readerCommentsList');
+            if (countEl) countEl.textContent = String(list.length);
+            if (!container) return;
+
+            if (list.length === 0) {
+                container.innerHTML = `<p class="text-xs text-slate-400">Belum ada komentar. Jadilah yang pertama menanggapi.</p>`;
+                return;
+            }
+
+            container.innerHTML = list.map(c => `<div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70">
+                <div class="flex items-center justify-between text-xs mb-1">
+                    <span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(c.author || 'Pembaca')}</span>
+                    <span class="text-[11px] text-slate-400">${escapeHtml(c.time || '')}</span>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">${escapeHtml(c.text || '')}</p>
+            </div>`).join('');
+        }
+
+        async function submitComment(e) {
+            e.preventDefault();
+            if (!currentArticleId) return;
+            const nameInput = document.getElementById('commentNameInput');
+            const bodyInput = document.getElementById('commentBodyInput');
+            const author = (nameInput.value || '').trim();
+            const text = (bodyInput.value || '').trim();
+            if (!author || !text) return;
+
+            const commentId = Date.now();
+            const timeLabel = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+            if (!Array.isArray(commentsMap[currentArticleId])) commentsMap[currentArticleId] = [];
+            commentsMap[currentArticleId].unshift({ id: commentId, author, text, time: timeLabel });
+            saveState();
+            renderReaderComments(currentArticleId);
+
+            nameInput.value = '';
+            bodyInput.value = '';
+
+            if (supabaseClient) {
+                try {
+                    const { error } = await supabaseClient.from('comments').insert({
+                        id: commentId,
+                        article_id: Number(currentArticleId),
+                        author,
+                        body: text,
+                        time_label: timeLabel
+                    });
+                    if (error && isAdminAuthenticated) showToast(`Komentar gagal sinkron: ${error.message}`);
+                } catch (err) {}
+            }
+        }
+
+        function setFontScale(scale) {
+            const map = { sm: '0.95rem', md: '1.06rem', lg: '1.22rem' };
+            const val = map[scale] || map.md;
+            document.documentElement.style.setProperty('--article-font-size', val);
+            try { localStorage.setItem(STORAGE_KEYS.FONT, scale); } catch (e) {}
+            ['sm', 'md', 'lg'].forEach(k => {
+                const btn = document.getElementById('font' + k.charAt(0).toUpperCase() + k.slice(1));
+                if (!btn) return;
+                btn.className = k === scale
+                    ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white'
+                    : 'px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300';
+            });
+        }
+
+        function applyDarkMode(isDark) {
+            document.documentElement.classList.toggle('dark', Boolean(isDark));
+            const icon = document.getElementById('themeIcon');
+            if (icon) {
+                icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+                if (window.lucide) window.lucide.createIcons();
+            }
+            try { localStorage.setItem(STORAGE_KEYS.DARK, isDark ? '1' : '0'); } catch (e) {}
+        }
+
+        function toggleDarkMode() {
+            applyDarkMode(!document.documentElement.classList.contains('dark'));
+        }
+
+        function handleLogoSecretTap() {
+            secretTapCount += 1;
+            clearTimeout(secretTapTimer);
+            secretTapTimer = setTimeout(() => {
+                secretTapCount = 0;
+            }, 2000);
+            if (secretTapCount >= 5) {
+                secretTapCount = 0;
+                openAdminModal();
+            }
+        }
+
+        function openAdminModal() {
+            const modal = document.getElementById('adminModal');
+            if (!modal) return;
+            modal.classList.remove('hidden');
+            setDefaultDate();
+            if (isAdminAuthenticated) {
+                document.getElementById('adminLoginBox').classList.add('hidden');
+                document.getElementById('adminPanelBox').classList.remove('hidden');
+                setCloudBadge(supabaseClient ? 'live' : 'local', supabaseClient ? 'Realtime' : 'Lokal');
+                loadConfigInputs();
+                renderAdminManageList();
+            } else {
+                document.getElementById('adminLoginBox').classList.remove('hidden');
+                document.getElementById('adminPanelBox').classList.add('hidden');
+                document.getElementById('adminPassInput').focus();
+            }
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function closeAdminModal() {
+            const modal = document.getElementById('adminModal');
+            if (modal) modal.classList.add('hidden');
+            cancelEditArticle();
+        }
+
+        function handleAdminLogin(e) {
+            e.preventDefault();
+            const input = document.getElementById('adminPassInput');
+            const val = (input.value || '').trim();
+            if (val === adminPass) {
+                isAdminAuthenticated = true;
+                input.value = '';
+                document.getElementById('adminLoginBox').classList.add('hidden');
+                document.getElementById('adminPanelBox').classList.remove('hidden');
+                setCloudBadge(supabaseClient ? 'live' : 'local', supabaseClient ? 'Realtime' : 'Lokal');
+                loadConfigInputs();
+                renderAdminManageList();
+                showToast('Berhasil masuk mode redaksi');
+            } else {
+                showToast('Sandi admin salah');
+            }
+        }
+
+        function switchAdminTab(tab) {
+            const writeForm = document.getElementById('adminWriteForm');
+            const manageList = document.getElementById('adminManageList');
+            const configBox = document.getElementById('adminConfigBox');
+
+            const tWrite = document.getElementById('adminTabWrite');
+            const tManage = document.getElementById('adminTabManage');
+            const tConfig = document.getElementById('adminTabConfig');
+
+            writeForm.classList.toggle('hidden', tab !== 'write');
+            manageList.classList.toggle('hidden', tab !== 'manage');
+            configBox.classList.toggle('hidden', tab !== 'config');
+
+            const activeCls = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-sky-400';
+            const idleCls = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500';
+
+            tWrite.className = tab === 'write' ? activeCls : idleCls;
+            tManage.className = tab === 'manage' ? activeCls : idleCls;
+            tConfig.className = tab === 'config' ? activeCls : idleCls;
+
+            if (tab === 'manage') renderAdminManageList();
+            if (tab === 'config') loadConfigInputs();
+        }
+
+        function tidyEditorText() {
+            const area = document.getElementById('adminBodyInput');
+            if (!area) return;
+            area.value = area.value
+                .split(/\r?\n/)
+                .map(line => line.trim())
+                .filter(Boolean)
+                .join('\n\n');
+        }
+
+        function handleAdminImageUpload(e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                const imgInput = document.getElementById('adminImageInput');
+                if (imgInput) imgInput.value = String(reader.result || '');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function handleAdminDocImport(e) {
+            const file = e.target.files && e.target.files[0];
+            const statusEl = document.getElementById('docImportStatus');
+            if (!file) return;
+
+            try {
+                let extractedText = '';
+                const lower = file.name.toLowerCase();
+                if (lower.endsWith('.docx') && window.mammoth && typeof window.mammoth.extractRawText === 'function') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const result = await window.mammoth.extractRawText({ arrayBuffer });
+                    extractedText = result.value || '';
+                } else {
+                    extractedText = await file.text();
+                }
+
+                const lines = extractedText
+                    .split(/\r?\n/)
+                    .map(l => l.trim())
+                    .filter(Boolean);
+
+                const titleInput = document.getElementById('adminTitleInput');
+                const bodyInput = document.getElementById('adminBodyInput');
+
+                if (lines.length > 0 && titleInput && !titleInput.value.trim()) {
+                    titleInput.value = lines[0].slice(0, 140);
+                }
+                if (bodyInput) {
+                    const bodyLines = lines.length > 1 ? lines.slice(1) : lines;
+                    bodyInput.value = bodyLines.join('\n\n');
+                }
+                if (statusEl) statusEl.textContent = `Berhasil memuat: ${file.name}`;
+            } catch (err) {
+                if (statusEl) statusEl.textContent = 'Gagal membaca file dokumen.';
+            }
+        }
+
+        function startEditArticle(id) {
+            const art = newsList.find(n => Number(n.id) === Number(id));
+            if (!art) return;
+            editingArticleId = Number(art.id);
+            switchAdminTab('write');
+            document.getElementById('adminTitleInput').value = art.title || '';
+            document.getElementById('adminCategoryInput').value = art.category || 'Budaya';
+            document.getElementById('adminLocationInput').value = art.location || 'Martapura, OKU Timur';
+            document.getElementById('adminImageInput').value = art.image || '';
+            document.getElementById('adminBodyInput').value = htmlToEditableText(art.content || art.summary || '');
+            document.getElementById('adminEditBanner').classList.remove('hidden');
+            document.getElementById('adminSubmitBtn').textContent = 'Simpan Perubahan';
+        }
+
+        function cancelEditArticle() {
+            editingArticleId = null;
+            const form = document.getElementById('adminWriteForm');
+            if (form) form.reset();
+            setDefaultDate();
+            const banner = document.getElementById('adminEditBanner');
+            if (banner) banner.classList.add('hidden');
+            const btn = document.getElementById('adminSubmitBtn');
+            if (btn) btn.textContent = 'Publikasikan Berita';
+        }
+
+        async function createNewsArticle(e) {
+            e.preventDefault();
+            const title = (document.getElementById('adminTitleInput').value || '').trim();
+            const category = document.getElementById('adminCategoryInput').value || 'Budaya';
+            const location = (document.getElementById('adminLocationInput').value || 'Martapura, OKU Timur').trim();
+            const dateVal = document.getElementById('adminDateInput').value;
+            const imageVal = (document.getElementById('adminImageInput').value || '').trim();
+            const rawBody = (document.getElementById('adminBodyInput').value || '').trim();
+
+            if (!title || !rawBody) return;
+
+            const plainText = htmlToEditableText(rawBody);
+            const summary = plainText.slice(0, 160);
+            const htmlContent = sanitizeBodyHtml(rawBody);
+            const formattedDate = formatShortDate(dateVal);
+
+            let targetArticle;
+            if (editingArticleId) {
+                const idx = newsList.findIndex(n => Number(n.id) === Number(editingArticleId));
+                if (idx !== -1) {
+                    targetArticle = {
+                        ...newsList[idx],
+                        title,
+                        category,
+                        location,
+                        date: formattedDate,
+                        image: imageVal || newsList[idx].image,
+                        summary,
+                        content: htmlContent
+                    };
+                    newsList[idx] = targetArticle;
+                }
+            } else {
+                targetArticle = {
+                    id: Date.now(),
+                    title,
+                    category,
+                    date: formattedDate,
+                    location,
+                    views: 1,
+                    summary,
+                    image: imageVal || 'https://placehold.co/900x540/0f2942/ffffff?text=Jelajah+OKU+Timur',
+                    content: htmlContent
+                };
+                newsList.unshift(targetArticle);
+            }
+
+            saveState();
+            renderPortal();
+            renderAdminManageList();
+
+            if (supabaseClient && targetArticle) {
+                try {
+                    const { error } = await supabaseClient
+                        .from('news')
+                        .upsert(mapArticleToRow(targetArticle), { onConflict: 'id' });
+                    if (error) {
+                        showToast(`Error simpan Supabase: ${error.message}`);
+                        return;
+                    }
+                } catch (err) {
+                    showToast('Gagal menghubungkan ke Supabase');
+                    return;
+                }
+            }
+
+            showToast(editingArticleId ? 'Berita berhasil diperbarui' : 'Berita berhasil dipublikasikan');
+            cancelEditArticle();
+            closeAdminModal();
+        }
+
+        async function deleteArticle(id) {
+            const numericId = Number(id);
+            newsList = newsList.filter(n => Number(n.id) !== numericId);
+            delete commentsMap[numericId];
+            saveState();
+            renderPortal();
+            renderAdminManageList();
+            if (Number(currentArticleId) === numericId) {
+                backToPortal();
+            }
+            if (supabaseClient) {
+                try {
+                    const { error } = await supabaseClient.from('news').delete().eq('id', numericId);
+                    if (error) {
+                        showToast(`Gagal hapus di Supabase: ${error.message}`);
+                        return;
+                    }
+                } catch (err) {}
+            }
+            showToast('Berita dihapus');
+        }
+
+        function renderAdminManageList() {
+            const box = document.getElementById('adminManageList');
+            if (!box) return;
+            box.innerHTML = newsList.map(item => `<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
+                    <p class="text-[11px] text-slate-500">${escapeHtml(item.category)} • ${escapeHtml(item.date)} • ${Number(item.views || 0)} dibaca</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="startEditArticle(${Number(item.id)})" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold">Edit</button>
+                    <button type="button" onclick="deleteArticle(${Number(item.id)})" class="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold">Hapus</button>
+                </div>
+            </div>`).join('');
+        }
+
+        function loadConfigInputs() {
+            const t = document.getElementById('configHeroTitle');
+            const s = document.getElementById('configHeroSubtitle');
+            const p = document.getElementById('configNewPass');
+            if (t) t.value = portalConfig.heroTitle || '';
+            if (s) s.value = portalConfig.heroSubtitle || '';
+            if (p) p.value = '';
+        }
+
+        async function saveAdminConfig() {
+            const t = (document.getElementById('configHeroTitle').value || '').trim();
+            const s = (document.getElementById('configHeroSubtitle').value || '').trim();
+            const p = (document.getElementById('configNewPass').value || '').trim();
+
+            if (t) portalConfig.heroTitle = t;
+            if (s) portalConfig.heroSubtitle = s;
+            if (p) adminPass = p;
+
+            saveState();
+            renderHeroSlides();
+
+            if (supabaseClient) {
+                try {
+                    const { error } = await supabaseClient
+                        .from('portal_config')
+                        .upsert({
+                            id: 'main',
+                            hero_title: portalConfig.heroTitle,
+                            hero_subtitle: portalConfig.heroSubtitle,
+                            admin_pass: adminPass,
+                            updated_at: new Date().toISOString()
+                        }, { onConflict: 'id' });
+                    if (error) {
+                        showToast(`Gagal simpan pengaturan: ${error.message}`);
+                        return;
+                    }
+                } catch (err) {}
+            }
+            showToast('Pengaturan tersimpan');
+        }
+
+        function resetDemoData() {
+            newsList = [...INITIAL_NEWS];
+            commentsMap = {};
+            portalConfig = {
+                heroTitle: 'Jelajah OKU Timur',
+                heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
+            };
+            adminPass = DEFAULT_PASS;
+            saveState();
+            renderPortal();
+            renderHeroSlides();
+            renderAdminManageList();
+            showToast('Data bawaan dipulihkan');
+        }
+
         function applyHashNavigation() {
             const rawHash = String(window.location.hash || '').trim();
             if (!rawHash || rawHash === '#') {
@@ -1549,14 +1783,18 @@
             const articleMatch = rawHash.match(/^#berita-(\d+)$/i);
             if (articleMatch) {
                 const targetId = Number(articleMatch[1]);
+                if (Number(currentArticleId) === targetId && !document.getElementById('articleReaderView').classList.contains('hidden')) {
+                    return;
+                }
                 const found = newsList.find(item => Number(item.id) === targetId);
                 isSyncingFromUrl = true;
                 if (found) {
                     pendingUrlArticleId = null;
-                    openArticle(targetId);
-                } else {
+                    lastFailedArticleId = null;
+                    openArticle(targetId, { preserveScroll: true });
+                } else if (lastFailedArticleId !== targetId) {
                     pendingUrlArticleId = targetId;
-                    if (supabaseClient) {
+                    if (supabaseClient && !isFetchingSnapshot) {
                         fetchCloudSnapshot();
                     }
                 }
@@ -1574,565 +1812,29 @@
             }
         }
 
-        // Atur ukuran huruf artikel
-        function setFontScale(scale, persist = true) {
-            const sizes = { sm: '0.96rem', md: '1.06rem', lg: '1.2rem' };
-            document.documentElement.style.setProperty('--article-font-size', sizes[scale] || sizes.md);
-            ['sm', 'md', 'lg'].forEach(k => {
-                const btn = document.getElementById(`font${k.charAt(0).toUpperCase() + k.slice(1)}`);
-                if (!btn) return;
-                if (k === scale) {
-                    btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-900 text-blue-600 dark:text-sky-400 shadow-2xs';
-                } else {
-                    btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300';
-                }
-            });
-            if (persist) {
-                try { localStorage.setItem(STORAGE_KEYS.FONT, scale); } catch (e) {}
-            }
-        }
+        window.addEventListener('pointerdown', () => {
+            hasUserInteracted = true;
+        }, { passive: true });
 
-        // Ganti mode gelap/terang
-        function toggleDarkMode() {
-            const htmlEl = document.documentElement;
-            const willDark = !htmlEl.classList.contains('dark');
-            htmlEl.classList.toggle('dark', willDark);
-            try { localStorage.setItem(STORAGE_KEYS.DARK, willDark ? '1' : '0'); } catch (e) {}
-            updateThemeIcon();
-        }
+        window.addEventListener('hashchange', () => {
+            applyHashNavigation();
+        });
 
-        function updateThemeIcon() {
-            const isDark = document.documentElement.classList.contains('dark');
-            const icon = document.getElementById('themeIcon');
-            if (icon) {
-                icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-                if (window.lucide) window.lucide.createIcons();
-            }
-        }
-
-        // Render daftar komentar artikel
-        function renderReaderComments(articleId) {
-            const listEl = document.getElementById('readerCommentsList');
-            const countEl = document.getElementById('readerCommentCount');
-            const items = Array.isArray(commentsMap[articleId]) ? commentsMap[articleId] : [];
-            if (countEl) countEl.textContent = String(items.length);
-            if (!listEl) return;
-
-            if (!items.length) {
-                listEl.innerHTML = '<p class="text-xs text-slate-400">Belum ada komentar. Jadilah yang pertama berkomentar.</p>';
-                return;
-            }
-
-            listEl.innerHTML = items.map(c => `
-                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800">
-                    <div class="flex items-center justify-between text-xs mb-1">
-                        <span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(c.author)}</span>
-                        <span class="text-[11px] text-slate-400">${escapeHtml(c.time || '')}</span>
-                    </div>
-                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">${escapeHtml(c.text)}</p>
-                </div>
-            `).join('');
-        }
-
-        // Kirim komentar baru pada artikel
-        function submitComment(event) {
-            event.preventDefault();
-            if (!currentArticleId) return;
-
-            const nameInput = document.getElementById('commentNameInput');
-            const bodyInput = document.getElementById('commentBodyInput');
-            const author = (nameInput.value || '').trim();
-            const text = (bodyInput.value || '').trim();
-            if (!author || !text) return;
-
-            const newComment = {
-                id: Date.now(),
-                author,
-                text,
-                time: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
-            };
-
-            if (!Array.isArray(commentsMap[currentArticleId])) {
-                commentsMap[currentArticleId] = [];
-            }
-            commentsMap[currentArticleId].unshift(newComment);
-            saveState();
-            renderReaderComments(currentArticleId);
-            insertCommentToCloud(currentArticleId, newComment);
-
-            bodyInput.value = '';
-            showToast('Komentar terkirim');
-        }
-
-        // Ketuk logo 5x dalam 2 detik untuk memunculkan Panel Admin
-        function handleLogoSecretTap() {
-            secretTapCount += 1;
-            clearTimeout(secretTapTimer);
-            secretTapTimer = setTimeout(() => {
-                secretTapCount = 0;
-            }, 2000);
-
-            if (secretTapCount >= 5) {
-                secretTapCount = 0;
-                openAdminModal();
-            }
-        }
-
-        function openAdminModal() {
-            const modal = document.getElementById('adminModal');
-            if (!modal) return;
-            modal.classList.remove('hidden');
-            setDefaultDate();
-            setCloudBadge(supabaseClient ? 'live' : 'error', supabaseClient ? 'Realtime' : 'Offline');
-
-            if (isAdminAuthenticated) {
-                document.getElementById('adminLoginBox').classList.add('hidden');
-                document.getElementById('adminPanelBox').classList.remove('hidden');
-                switchAdminTab('write');
-            } else {
-                document.getElementById('adminLoginBox').classList.remove('hidden');
-                document.getElementById('adminPanelBox').classList.add('hidden');
-                setTimeout(() => {
-                    const passInp = document.getElementById('adminPassInput');
-                    if (passInp) passInp.focus();
-                }, 50);
-            }
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-        function closeAdminModal() {
-            const modal = document.getElementById('adminModal');
-            if (modal) modal.classList.add('hidden');
-        }
-
-        function handleAdminLogin(event) {
-            event.preventDefault();
-            const passInput = document.getElementById('adminPassInput');
-            const entered = (passInput.value || '').trim();
-            if (entered === adminPass) {
-                isAdminAuthenticated = true;
-                passInput.value = '';
-                document.getElementById('adminLoginBox').classList.add('hidden');
-                document.getElementById('adminPanelBox').classList.remove('hidden');
-                setCloudBadge(supabaseClient ? 'live' : 'error', supabaseClient ? 'Realtime' : 'Offline');
-                switchAdminTab('write');
-                showToast('Masuk ke Mode Redaksi');
-            } else {
-                showToast('Sandi admin salah');
-            }
-        }
-
-        function switchAdminTab(tabName) {
-            const writeTab = document.getElementById('adminTabWrite');
-            const manageTab = document.getElementById('adminTabManage');
-            const configTab = document.getElementById('adminTabConfig');
-
-            const writeForm = document.getElementById('adminWriteForm');
-            const manageList = document.getElementById('adminManageList');
-            const configBox = document.getElementById('adminConfigBox');
-
-            const activeCls = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-sky-400';
-            const idleCls = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500';
-
-            writeTab.className = tabName === 'write' ? activeCls : idleCls;
-            manageTab.className = tabName === 'manage' ? activeCls : idleCls;
-            configTab.className = tabName === 'config' ? activeCls : idleCls;
-
-            writeForm.classList.toggle('hidden', tabName !== 'write');
-            manageList.classList.toggle('hidden', tabName !== 'manage');
-            configBox.classList.toggle('hidden', tabName !== 'config');
-
-            if (tabName === 'manage') {
-                renderAdminManageList();
-            } else if (tabName === 'config') {
-                document.getElementById('configHeroTitle').value = portalConfig.heroTitle || '';
-                document.getElementById('configHeroSubtitle').value = portalConfig.heroSubtitle || '';
-                document.getElementById('configNewPass').value = '';
-            }
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-        // Import artikel dari file .doc / .docx / .txt
-        async function handleAdminDocImport(event) {
-            const file = event.target && event.target.files && event.target.files[0];
-            if (!file) return;
-
-            const statusEl = document.getElementById('docImportStatus');
-            const titleEl = document.getElementById('adminTitleInput');
-            const bodyEl = document.getElementById('adminBodyInput');
-            const lowerName = file.name.toLowerCase();
-
+        window.addEventListener('DOMContentLoaded', () => {
+            loadInitialState();
             try {
-                let extractedText = '';
-
-                if (lowerName.endsWith('.docx')) {
-                    if (!window.mammoth || typeof window.mammoth.extractRawText !== 'function') {
-                        throw new Error('Pustaka pembaca .docx belum siap');
-                    }
-                    const arrayBuffer = await file.arrayBuffer();
-                    const res = await window.mammoth.extractRawText({ arrayBuffer });
-                    extractedText = res.value || '';
-                } else if (lowerName.endsWith('.txt')) {
-                    extractedText = await file.text();
-                } else if (lowerName.endsWith('.doc')) {
-                    const rawText = await file.text();
-                    if (/<html|<body|<p[\s>]|<div[\s>]/i.test(rawText)) {
-                        extractedText = htmlToEditableText(rawText);
-                    } else {
-                        const readableRuns = rawText.match(/[A-Za-z0-9À-ÿ][A-Za-z0-9À-ÿ\s.,;:!?"'()\-/]{24,}/g) || [];
-                        extractedText = readableRuns.join('\n\n');
-                    }
-                } else {
-                    extractedText = await file.text();
-                }
-
-                const lines = String(extractedText || '')
-                    .replace(/\r\n/g, '\n')
-                    .split('\n')
-                    .map(l => l.trim())
-                    .filter(Boolean);
-
-                if (!lines.length) {
-                    throw new Error('Isi teks dokumen tidak terbaca');
-                }
-
-                if (titleEl && !titleEl.value.trim()) {
-                    titleEl.value = lines[0].slice(0, 140);
-                }
-                if (bodyEl) {
-                    const bodyLines = lines.length > 1 && titleEl && titleEl.value.trim() === lines[0].slice(0, 140)
-                        ? lines.slice(1)
-                        : lines;
-                    bodyEl.value = bodyLines.join('\n\n');
-                }
-
-                if (statusEl) {
-                    statusEl.textContent = `Berhasil memuat "${file.name}"`;
-                }
-                showToast('Dokumen berhasil dimuat ke form');
-            } catch (err) {
-                if (statusEl) {
-                    statusEl.textContent = `Gagal membaca file: ${err && err.message ? err.message : 'Format tidak didukung'}`;
-                }
-                showToast('Gagal mengimpor dokumen');
-            } finally {
-                event.target.value = '';
-            }
-        }
-
-        // Upload gambar lokal (dikompres ringan agar ukuran data wajar)
-        function handleAdminImageUpload(event) {
-            const file = event.target && event.target.files && event.target.files[0];
-            if (!file) return;
-
-            const reader = new FileReader();
-            reader.onload = () => {
-                const img = new Image();
-                img.onload = () => {
-                    const maxW = 960;
-                    const scale = img.width > maxW ? maxW / img.width : 1;
-                    const canvas = document.createElement('canvas');
-                    canvas.width = Math.max(1, Math.round(img.width * scale));
-                    canvas.height = Math.max(1, Math.round(img.height * scale));
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    const compressedUrl = canvas.toDataURL('image/jpeg', 0.78);
-                    document.getElementById('adminImageInput').value = compressedUrl;
-                    showToast('Gambar siap dipakai');
-                };
-                img.onerror = () => {
-                    document.getElementById('adminImageInput').value = String(reader.result || '');
-                };
-                img.src = String(reader.result || '');
-            };
-            reader.readAsDataURL(file);
-            event.target.value = '';
-        }
-
-        // Rapikan spasi/paragraf di textarea editor
-        function tidyEditorText() {
-            const bodyEl = document.getElementById('adminBodyInput');
-            if (!bodyEl) return;
-            const cleaned = String(bodyEl.value || '')
-                .replace(/\r\n/g, '\n')
-                .split(/\n{2,}|\n+/)
-                .map(p => p.replace(/[ \t]+/g, ' ').trim())
-                .filter(Boolean)
-                .join('\n\n');
-            bodyEl.value = cleaned;
-            showToast('Paragraf dirapikan');
-        }
-
-        // Publikasikan artikel baru atau simpan perubahan artikel yang diedit
-        function createNewsArticle(event) {
-            event.preventDefault();
-            const title = (document.getElementById('adminTitleInput').value || '').trim();
-            const category = document.getElementById('adminCategoryInput').value || 'Budaya';
-            const location = (document.getElementById('adminLocationInput').value || 'OKU Timur').trim();
-            const dateIso = document.getElementById('adminDateInput').value;
-            const imageRaw = (document.getElementById('adminImageInput').value || '').trim();
-            const bodyRaw = (document.getElementById('adminBodyInput').value || '').trim();
-
-            if (!title || !bodyRaw) return;
-
-            const htmlContent = sanitizeBodyHtml(bodyRaw);
-            const plainSummaryText = htmlToEditableText(htmlContent).replace(/\s+/g, ' ').trim();
-            const summary = plainSummaryText.length > 155 ? `${plainSummaryText.slice(0, 152)}...` : plainSummaryText;
-            const fallbackImg = `https://placehold.co/900x540/0f2942/ffffff?text=${encodeURIComponent(category + ' OKU Timur')}`;
-            const formattedDate = formatShortDate(dateIso);
-
-            if (editingArticleId !== null) {
-                const targetId = Number(editingArticleId);
-                const idx = newsList.findIndex(item => Number(item.id) === targetId);
-                if (idx !== -1) {
-                    const updatedArt = {
-                        ...newsList[idx],
-                        title,
-                        category,
-                        date: formattedDate,
-                        location,
-                        summary,
-                        image: imageRaw || newsList[idx].image || fallbackImg,
-                        content: htmlContent
-                    };
-                    newsList[idx] = updatedArt;
-                    saveState();
-                    renderPortal();
-                    renderHeroSlides();
-                    upsertArticleToCloud(updatedArt);
-
-                    if (Number(currentArticleId) === targetId) {
-                        openArticle(targetId);
-                    }
-                    resetWriteFormState();
-                    closeAdminModal();
-                    showToast('Perubahan berita tersimpan');
-                    return;
-                }
-            }
-
-            const newArticle = {
-                id: Date.now(),
-                title,
-                category,
-                date: formattedDate,
-                location,
-                views: 1,
-                summary,
-                image: imageRaw || fallbackImg,
-                content: htmlContent
-            };
-
-            newsList.unshift(newArticle);
-            saveState();
-            renderPortal();
-            renderHeroSlides();
-            upsertArticleToCloud(newArticle);
-
-            resetWriteFormState();
-            closeAdminModal();
-            showToast('Berita berhasil dipublikasikan');
-        }
-
-        // Render daftar kelola berita di panel admin
-        function renderAdminManageList() {
-            const box = document.getElementById('adminManageList');
-            if (!box) return;
-            if (!newsList.length) {
-                box.innerHTML = '<p class="text-xs text-slate-400 py-4 text-center">Belum ada berita.</p>';
-                return;
-            }
-
-            box.innerHTML = newsList.map(item => `
-                <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-3">
-                    <div class="min-w-0 flex-1">
-                        <span class="text-[10px] font-bold uppercase text-blue-600 dark:text-sky-400">${escapeHtml(item.category)} • ${escapeHtml(item.date)}</span>
-                        <h4 class="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</h4>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onclick="startEditArticle(${item.id})"
-                            class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-sky-300 text-xs font-bold transition">
-                            Edit
-                        </button>
-                        <button type="button" onclick="deleteArticle(${item.id})"
-                            class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition">
-                            Hapus
-                        </button>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        // Hapus berita dari daftar & cloud
-        function deleteArticle(id) {
-            const targetId = Number(id);
-            if (Number(editingArticleId) === targetId) {
-                resetWriteFormState();
-            }
-            newsList = newsList.filter(item => Number(item.id) !== targetId);
-            saveState();
-            renderPortal();
-            renderHeroSlides();
-            renderAdminManageList();
-            deleteArticleFromCloud(targetId);
-            if (Number(currentArticleId) === targetId) {
-                backToPortal();
-            }
-            showToast('Berita dihapus');
-        }
-
-        // Simpan pengaturan hero & sandi admin
-        function saveAdminConfig() {
-            const heroTitle = (document.getElementById('configHeroTitle').value || '').trim();
-            const heroSubtitle = (document.getElementById('configHeroSubtitle').value || '').trim();
-            const newPass = (document.getElementById('configNewPass').value || '').trim();
-
-            if (heroTitle) portalConfig.heroTitle = heroTitle;
-            if (heroSubtitle) portalConfig.heroSubtitle = heroSubtitle;
-            if (newPass) adminPass = newPass;
-
-            saveState();
-            renderHeroSlides();
-            saveConfigToCloud();
-            closeAdminModal();
-            showToast('Pengaturan disimpan');
-        }
-
-        // Kembalikan data ke bawaan awal
-        function resetDemoData() {
-            resetWriteFormState();
-            newsList = [...INITIAL_NEWS];
-            commentsMap = {};
-            portalConfig = {
-                heroTitle: 'Jelajah OKU Timur',
-                heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
-            };
-            saveState();
-            renderPortal();
-            renderHeroSlides();
-            renderAdminManageList();
-            showToast('Data dikembalikan ke bawaan');
-        }
-
-        // Escape karakter HTML agar aman dirender ke DOM
-        function escapeHtml(str) {
-            return String(str ?? '')
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
-
-        // Sanitasi & ubah teks mentah/HTML artikel menjadi paragraf HTML yang rapi
-        function sanitizeBodyHtml(rawHtml) {
-            const input = String(rawHtml || '').trim();
-            if (!input) return '<p></p>';
-
-            if (!/<[a-z][\s\S]*>/i.test(input)) {
-                return input
-                    .replace(/\r\n/g, '\n')
-                    .split(/\n{2,}|\n+/)
-                    .map(p => p.trim())
-                    .filter(Boolean)
-                    .map(p => `<p>${escapeHtml(p)}</p>`)
-                    .join('');
-            }
-
-            try {
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(`<div>${input}</div>`, 'text/html');
-                const root = doc.body.firstElementChild;
-                if (!root) return `<p>${escapeHtml(input)}</p>`;
-
-                root.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
-                root.querySelectorAll('*').forEach(el => {
-                    [...el.attributes].forEach(attr => {
-                        const name = attr.name.toLowerCase();
-                        const val = String(attr.value || '').trim().toLowerCase();
-                        if (name.startsWith('on') || ((name === 'href' || name === 'src') && val.startsWith('javascript:'))) {
-                            el.removeAttribute(attr.name);
-                        }
-                    });
-                });
-
-                const cleanHtml = root.innerHTML.trim();
-                return cleanHtml || `<p>${escapeHtml(root.textContent || '')}</p>`;
+                const savedDark = localStorage.getItem(STORAGE_KEYS.DARK) === '1';
+                applyDarkMode(savedDark);
+                const savedFont = localStorage.getItem(STORAGE_KEYS.FONT) || 'md';
+                setFontScale(savedFont);
             } catch (e) {
-                return `<p>${escapeHtml(input)}</p>`;
+                setFontScale('md');
             }
-        }
-
-        // Konversi HTML artikel ke teks polos berparagraf untuk diedit kembali di textarea
-        function htmlToEditableText(htmlStr) {
-            const raw = String(htmlStr || '').trim();
-            if (!raw) return '';
-            try {
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(`<div>${raw}</div>`, 'text/html');
-                const blocks = [...doc.querySelectorAll('p, h1, h2, h3, h4, li, blockquote, div')];
-                if (blocks.length > 0) {
-                    const texts = blocks
-                        .map(el => (el.textContent || '').trim())
-                        .filter((txt, idx, arr) => txt && (idx === 0 || !arr[idx - 1].includes(txt)));
-                    if (texts.length > 0) return texts.join('\n\n');
-                }
-                return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
-            } catch (e) {
-                return raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-            }
-        }
-
-        // Format tanggal YYYY-MM-DD menjadi format Indonesia singkat (contoh: 08 Des 2026)
-        function formatShortDate(isoDate) {
-            const cleaned = String(isoDate || '').trim();
-            const match = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-            if (match) {
-                const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-                if (!Number.isNaN(d.getTime())) {
-                    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-                }
-            }
-            return new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-        }
-
-        // Isi tanggal bawaan pada input tanggal di form admin
-        function setDefaultDate() {
-            const dateInp = document.getElementById('adminDateInput');
-            if (!dateInp) return;
-            const todayIso = new Date().toISOString().slice(0, 10);
-            if (!dateInp.value) {
-                dateInp.value = todayIso;
-            }
-        }
-
-        // Inisialisasi aplikasi saat halaman siap
-        document.addEventListener('DOMContentLoaded', () => {
-            try {
-                if (localStorage.getItem(STORAGE_KEYS.DARK) === '1') {
-                    document.documentElement.classList.add('dark');
-                }
-            } catch (e) {}
-
-            ['wheel', 'touchstart', 'scroll', 'keydown'].forEach(evtName => {
-                window.addEventListener(evtName, () => {
-                    hasUserInteracted = true;
-                }, { passive: true, once: true });
-            });
-
-            updateThemeIcon();
-            loadState();
             setDefaultDate();
-            renderPortal();
             renderHeroSlides();
+            renderPortal();
             restartHeroTimer();
             applyHashNavigation();
-            window.addEventListener('hashchange', applyHashNavigation);
-            document.addEventListener('visibilitychange', () => {
-                if (!document.hidden && supabaseClient) {
-                    fetchCloudSnapshot();
-                }
-            });
             initSupabaseRealtime();
             if (window.lucide) window.lucide.createIcons();
         });

@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="id" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jelajah OKU Timur — Berita Terkini & Informasi Daerah</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        // Konfigurasi Tailwind agar mendukung dark mode berbasis class dan font kustom
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        .article-body {
+            font-size: var(--article-font-size, 1.06rem);
+            line-height: 1.9;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        .article-body p {
+            margin-bottom: 1.2rem;
+        }
+        .article-body h2, .article-body h3 {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 800;
+            margin-top: 1.5rem;
+            margin-bottom: 0.7rem;
+        }
+        .article-body h2 { font-size: 1.35rem; }
+        .article-body h3 { font-size: 1.15rem; }
+    </style>
+</head>
+<body class="bg-[#f4f6fb] text-slate-900 dark:bg-[#080d1a] dark:text-slate-100 min-h-screen flex flex-col">
+    <!-- Toast Notifikasi Non-Blocking -->
+    <div id="toastBanner" role="status" aria-live="polite"
+        class="hidden fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl bg-slate-900 dark:bg-blue-600 text-white text-xs sm:text-sm font-semibold shadow-xl border border-white/10">
+    </div>
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-40 bg-white/95 dark:bg-[#0d1426]/95 backdrop-blur border-b border-slate-200/80 dark:border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Brand Logo (Klik 5x dalam 2 detik untuk membuka panel admin tersembunyi) -->
+            <div onclick="handleLogoSecretTap()" title="Jelajah OKU Timur" class="flex items-center gap-2.5 cursor-pointer shrink-0 select-none">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 via-sky-500 to-amber-400 p-[2px] shadow-sm">
+                    <div class="w-full h-full rounded-[10px] bg-white dark:bg-slate-900 flex items-center justify-center">
+                        <i data-lucide="compass" class="w-5 h-5 text-blue-600 dark:text-sky-400"></i>
+                    </div>
+                </div>
+                <div class="leading-tight">
+                    <span class="font-display font-extrabold text-lg sm:text-xl tracking-tight block">
+                        <span class="text-slate-900 dark:text-white">Jelajah </span><span class="text-blue-600 dark:text-amber-400">OKU Timur</span>
+                    </span>
+                    <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 hidden sm:block">
+                        Bumi Sebiduk Sehaluan
+                    </span>
+                </div>
+            </div>
+
+            <!-- Desktop Menu -->
+            <nav id="topDesktopNav" class="hidden lg:flex items-center gap-1 text-sm font-semibold text-slate-600 dark:text-slate-300"></nav>
+
+            <!-- Right Search, Status & Theme Controls (Tanpa tombol admin terbuka) -->
+            <div class="flex items-center gap-2">
+                <div class="relative hidden sm:block w-52 md:w-64">
+                    <input id="topSearchInput" type="text" oninput="syncSearch(this.value)" placeholder="Cari berita..."
+                        class="w-full pl-3.5 pr-9 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
+                </div>
+
+                <span id="cloudStatusBadge" title="Status Penyimpanan Lokal"
+                    class="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span>Siap</span>
+                </span>
+
+                <button type="button" onclick="toggleDarkMode()" aria-label="Ganti Tema"
+                    class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-amber-300 transition">
+                    <i id="themeIcon" data-lucide="moon" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile Search & Quick Menu -->
+        <div class="lg:hidden px-4 py-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2">
+            <div class="relative flex-1">
+                <input id="mobileSearchInput" type="text" oninput="syncSearch(this.value)" placeholder="Cari berita OKU Timur..."
+                    class="w-full pl-3.5 pr-8 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
+            </div>
+            <button type="button" onclick="selectCategory('Semua')" class="px-3 py-1.5 rounded-full bg-blue-600 text-white text-xs font-semibold shrink-0">
+                Beranda
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
+        <!-- PORTAL HOME VIEW -->
+        <div id="portalHomeView">
+            <!-- Hero Banner Section -->
+            <section class="relative rounded-3xl overflow-hidden shadow-lg border border-slate-200/70 dark:border-slate-800 bg-slate-900 mb-6">
+                <div id="heroSlidesTrack" class="relative h-[330px] sm:h-[385px] md:h-[420px]"></div>
+
+                <!-- Slide Arrows -->
+                <button type="button" onclick="prevHeroSlide()" aria-label="Slide Sebelumnya"
+                    class="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center absolute right-14 bottom-5 z-20 transition">
+                    <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="nextHeroSlide()" aria-label="Slide Berikutnya"
+                    class="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center absolute right-4 bottom-5 z-20 transition">
+                    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+
+                <!-- Slide Dots -->
+                <div id="heroDots" class="flex items-center gap-2 absolute left-1/2 -translate-x-1/2 bottom-5 z-20"></div>
+            </section>
+
+            <!-- Floating Category Icon Strip -->
+            <section class="mb-7 -mt-2 relative z-20">
+                <div class="bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm px-3 py-2.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+                    <div id="categoryIconStrip" class="flex items-center gap-1 sm:gap-2"></div>
+                    <button type="button" onclick="selectCategory('Semua')"
+                        class="text-xs font-bold text-blue-600 dark:text-sky-400 hover:underline px-2.5 py-1.5 shrink-0">
+                        Semua Kategori
+                    </button>
+                </div>
+            </section>
+
+            <!-- Editorial Top Grid: Featured + Side Stack + Berita Terpopuler -->
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-9">
+                <div id="featuredArticleSlot" class="lg:col-span-5"></div>
+                <div id="middleNewsSlot" class="lg:col-span-4 flex flex-col gap-4"></div>
+
+                <!-- Berita Terpopuler Sidebar -->
+                <aside class="lg:col-span-3 bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs h-fit">
+                    <div class="flex items-center justify-between mb-4 pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                        <div class="flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                                <i data-lucide="flame" class="w-4 h-4"></i>
+                            </span>
+                            <h2 class="font-display font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">
+                                Berita Terpopuler
+                            </h2>
+                        </div>
+                        <button type="button" onclick="scrollToAllNews()" class="text-xs font-semibold text-blue-600 dark:text-sky-400 hover:underline">
+                            Lihat Semua →
+                        </button>
+                    </div>
+                    <div id="popularNewsList" class="space-y-3.5"></div>
+                </aside>
+            </section>
+
+            <!-- All / Filtered News Grid -->
+            <section id="allNewsSection" class="mb-8">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h2 id="allNewsHeading" class="font-display font-extrabold text-xl sm:text-2xl text-slate-900 dark:text-white">
+                            Kabar Terbaru OKU Timur
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                            Informasi daerah seputar Martapura, Belitang, Buay Madang, dan sekitarnya
+                        </p>
+                    </div>
+                    <span id="newsCounterBadge" class="text-xs font-bold px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-sky-300">
+                        0 Berita
+                    </span>
+                </div>
+                <div id="allNewsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+            </section>
+        </div>
+
+        <!-- ARTICLE READER VIEW -->
+        <article id="articleReaderView" class="hidden max-w-4xl mx-auto">
+            <div class="mb-4 flex items-center justify-between gap-2">
+                <button type="button" onclick="backToPortal()"
+                    class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white dark:bg-[#0e1629] border border-slate-200 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-500 transition">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    <span>Kembali ke Berita</span>
+                </button>
+
+                <!-- Font Size Controls -->
+                <div class="inline-flex items-center gap-1 bg-slate-200/80 dark:bg-slate-800 p-1 rounded-xl">
+                    <button type="button" id="fontSm" onclick="setFontScale('sm')" class="px-2.5 py-1 rounded-lg text-xs font-bold">A-</button>
+                    <button type="button" id="fontMd" onclick="setFontScale('md')" class="px-2.5 py-1 rounded-lg text-xs font-bold">A</button>
+                    <button type="button" id="fontLg" onclick="setFontScale('lg')" class="px-2.5 py-1 rounded-lg text-xs font-bold">A+</button>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-[#0e1629] rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-8 shadow-xs">
+                <div class="flex flex-wrap items-center gap-2 text-xs mb-3">
+                    <span id="readerCategory" class="px-3 py-1 rounded-full font-bold text-white bg-blue-600">Kategori</span>
+                    <span id="readerLocation" class="text-slate-500 dark:text-slate-400 font-medium">OKU Timur</span>
+                    <span>•</span>
+                    <span id="readerDate" class="text-slate-500 dark:text-slate-400">08 Des 2026</span>
+                    <span>•</span>
+                    <span id="readerViews" class="text-slate-500 dark:text-slate-400">0 kali dibaca</span>
+                </div>
+
+                <h1 id="readerTitle" class="font-display font-extrabold text-2xl sm:text-4xl text-slate-900 dark:text-white leading-tight mb-5">
+                    Judul Berita
+                </h1>
+
+                <div class="rounded-2xl overflow-hidden mb-6 bg-slate-100 dark:bg-slate-800 aspect-[16/9]">
+                    <img id="readerImage" src="https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur" alt=""
+                        onerror="this.src='https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur'"
+                        class="w-full h-full object-cover">
+                </div>
+
+                <div id="readerBody" class="article-body text-slate-700 dark:text-slate-200"></div>
+
+                <!-- Comments Section -->
+                <section class="mt-10 pt-7 border-t border-slate-200 dark:border-slate-800">
+                    <h2 class="font-display font-extrabold text-lg text-slate-900 dark:text-white mb-4">
+                        Komentar Pembaca (<span id="readerCommentCount">0</span>)
+                    </h2>
+
+                    <form onsubmit="submitComment(event)" class="space-y-3 mb-6">
+                        <input id="commentNameInput" type="text" required placeholder="Nama Anda..."
+                            class="w-full sm:w-72 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <textarea id="commentBodyInput" rows="3" required placeholder="Tulis tanggapan atau komentar Anda..."
+                            class="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition">
+                            Kirim Komentar
+                        </button>
+                    </form>
+
+                    <div id="readerCommentsList" class="space-y-3"></div>
+                </section>
+            </div>
+        </article>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white dark:bg-[#0d1426] border-t border-slate-200/80 dark:border-slate-800 py-6 mt-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <p class="font-semibold text-slate-700 dark:text-slate-300">
+                Jelajah OKU Timur — Portal Informasi & Berita Daerah
+            </p>
+            <p>Kabupaten Ogan Komering Ulu Timur, Sumatera Selatan</p>
+        </div>
+    </footer>
+
+    <!-- HIDDEN ADMIN MODAL (Buka via #admin, Ctrl+Shift+A, atau klik logo 5x) -->
+    <div id="adminModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-[#0e1629] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">Mode Redaksi</span>
+                    <h2 class="font-display font-extrabold text-lg text-slate-900 dark:text-white">Panel Admin Jelajah OKU Timur</h2>
+                </div>
+                <button type="button" onclick="closeAdminModal()" aria-label="Tutup Panel Admin"
+                    class="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Login Box -->
+            <form id="adminLoginBox" onsubmit="handleAdminLogin(event)" class="space-y-4 py-2">
+                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                    Masukkan sandi redaksi untuk menambah, menghapus, atau mengatur tampilan portal.
+                </p>
+                <input id="adminPassInput" type="password" required placeholder="Sandi admin..."
+                    class="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] text-slate-400">Sandi bawaan: <code class="font-mono">okutimur2026</code></span>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">
+                        Masuk
+                    </button>
+                </div>
+            </form>
+
+            <!-- Admin Workspace -->
+            <div id="adminPanelBox" class="hidden">
+                <div class="flex border-b border-slate-200 dark:border-slate-800 mb-4">
+                    <button type="button" id="adminTabWrite" onclick="switchAdminTab('write')"
+                        class="px-4 py-2.5 text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-sky-400">
+                        Tulis Berita
+                    </button>
+                    <button type="button" id="adminTabManage" onclick="switchAdminTab('manage')"
+                        class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500">
+                        Kelola Berita
+                    </button>
+                    <button type="button" id="adminTabConfig" onclick="switchAdminTab('config')"
+                        class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500">
+                        Pengaturan
+                    </button>
+                </div>
+
+                <!-- Tab 1: Write News -->
+                <form id="adminWriteForm" onsubmit="createNewsArticle(event)" class="space-y-3.5">
+                    <div>
+                        <label class="block text-xs font-bold mb-1">Judul Berita</label>
+                        <input id="adminTitleInput" type="text" required placeholder="Contoh: Panen Raya Padi di Kecamatan Belitang..."
+                            class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold mb-1">Kategori</label>
+                            <select id="adminCategoryInput" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                                <option>Budaya</option>
+                                <option>Pemerintahan</option>
+                                <option>Olahraga</option>
+                                <option>Teknologi</option>
+                                <option>Kuliner</option>
+                                <option>Ekonomi</option>
+                                <option>Wisata</option>
+                                <option>Pendidikan</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-1">Lokasi / Kecamatan</label>
+                            <input id="adminLocationInput" type="text" value="Martapura, OKU Timur"
+                                class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold mb-1">Tanggal</label>
+                            <input id="adminDateInput" type="date"
+                                class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-bold">URL Foto / Upload Gambar</label>
+                            <label class="text-xs font-semibold text-blue-600 dark:text-sky-400 cursor-pointer hover:underline">
+                                Pilih Gambar
+                                <input type="file" accept="image/*" onchange="handleAdminImageUpload(event)" class="hidden">
+                            </label>
+                        </div>
+                        <input id="adminImageInput" type="text" placeholder="https://... (kosongkan untuk gambar bawaan)"
+                            class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-bold">Isi Berita</label>
+                            <button type="button" onclick="tidyEditorText()" class="text-xs font-semibold text-blue-600 dark:text-sky-400 hover:underline">
+                                Rapikan Paragraf
+                            </button>
+                        </div>
+                        <textarea id="adminBodyInput" rows="6" required placeholder="Tulis isi berita lengkap di sini..."
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"></textarea>
+                    </div>
+
+                    <div class="pt-2 flex justify-end gap-2">
+                        <button type="button" onclick="closeAdminModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
+                            Publikasikan Berita
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Tab 2: Manage News -->
+                <div id="adminManageList" class="hidden space-y-2.5"></div>
+
+                <!-- Tab 3: Config -->
+                <div id="adminConfigBox" class="hidden space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold mb-1">Judul Utama Hero</label>
+                        <input id="configHeroTitle" type="text" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold mb-1">Deskripsi Hero</label>
+                        <input id="configHeroSubtitle" type="text" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold mb-1">Ganti Sandi Admin (Opsional)</label>
+                        <input id="configNewPass" type="password" placeholder="Kosongkan jika tidak diubah"
+                            class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                        <button type="button" onclick="resetDemoData()" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold">
+                            Reset Data Bawaan
+                        </button>
+                        <button type="button" onclick="saveAdminConfig()" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
+                            Simpan Pengaturan
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEYS = {
+            NEWS: 'jelajah_okutimur_portal_news_v1',
+            COMMENTS: 'jelajah_okutimur_portal_comments_v1',
+            CONFIG: 'jelajah_okutimur_portal_config_v1',
+            PASS: 'jelajah_okutimur_portal_pass_v1',
+            DARK: 'jelajah_okutimur_portal_dark_v1',
+            FONT: 'jelajah_okutimur_portal_font_v1'
+        };
+
+        const DEFAULT_PASS = 'okutimur2026';
+
+        const CATEGORY_META = [
+            { name: 'Budaya', icon: 'landmark', color: 'bg-blue-600' },
+            { name: 'Pemerintahan', icon: 'building-2', color: 'bg-emerald-600' },
+            { name: 'Olahraga', icon: 'trophy', color: 'bg-orange-600' },
+            { name: 'Teknologi', icon: 'laptop', color: 'bg-purple-600' },
+            { name: 'Kuliner', icon: 'utensils', color: 'bg-rose-600' },
+            { name: 'Ekonomi', icon: 'handshake', color: 'bg-sky-600' },
+            { name: 'Wisata', icon: 'mountain', color: 'bg-amber-600' },
+            { name: 'Pendidikan', icon: 'graduation-cap', color: 'bg-indigo-600' }
+        ];
+
+        const HERO_SLIDES = [
+            {
+                badge: 'OKU Timur, Sumatera Selatan',
+                titlePrefix: 'Jelajah ',
+                titleHighlight: 'OKU Timur',
+                subtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur',
+                cta: 'Eksplor Berita',
+                image: 'https://placehold.co/1400x600/0f2942/ffffff?text=Jelajah+OKU+Timur+-+Bumi+Sebiduk+Sehaluan'
+            },
+            {
+                badge: 'Belitang & Martapura',
+                titlePrefix: 'Panen Raya & ',
+                titleHighlight: 'OKU Timur',
+                subtitle: 'Informasi pembangunan, pertanian, kuliner khas, dan potensi daerah OKU Timur',
+                cta: 'Baca Berita',
+                image: 'https://placehold.co/1400x600/064e3b/ffffff?text=Pertanian+%26+Pembangunan+OKU+Timur'
+            }
+        ];
+
+        const INITIAL_NEWS = [
+            {
+                id: 1701000000006,
+                title: 'Siswa & Pelajar OKU Timur Kembangkan Keterampilan Digital dan Kreativitas Lokal',
+                category: 'Pendidikan',
+                date: '08 Des 2026',
+                location: 'Martapura, OKU Timur',
+                views: 184,
+                summary: 'Program pembelajaran berbasis praktik di sekolah-sekolah OKU Timur mendorong siswa lebih siap menghadapi tantangan teknologi.',
+                image: 'https://placehold.co/900x540/1e3a8a/ffffff?text=Pendidikan+%26+Inovasi+OKU+Timur',
+                content: '<p>Sejumlah sekolah di Kabupaten Ogan Komering Ulu Timur terus memperkuat kegiatan pembelajaran praktik serta literasi digital bagi para pelajar.</p><p>Guru dan komite sekolah berkolaborasi menyiapkan ruang belajar yang interaktif agar siswa mampu berkarya dan berprestasi di tingkat daerah maupun provinsi.</p>'
+            },
+            {
+                id: 1701000000005,
+                title: 'Menikmati Sajian Kuliner Khas dan Hangatnya Suasana Sore di OKU Timur',
+                category: 'Kuliner',
+                date: '07 Des 2026',
+                location: 'Belitang, OKU Timur',
+                views: 152,
+                summary: 'Aneka hidangan lokal dan jajanan sore menjadi favorit keluarga serta pelintas jalan di pusat keramaian.',
+                image: 'https://placehold.co/700x450/9f1239/ffffff?text=Kuliner+Khas+OKU+Timur',
+                content: '<p>Beragam kuliner khas daerah di OKU Timur semakin diminati masyarakat lokal maupun wisatawan yang singgah pada sore hingga malam hari.</p><p>Pelaku UMKM setempat terus menjaga cita rasa asli serta kebersihan tempat usaha agar memberikan pengalaman kuliner yang nyaman.</p>'
+            },
+            {
+                id: 1701000000004,
+                title: 'Penguatan Layanan Publik dan Infrastruktur Desa di Bumi Sebiduk Sehaluan',
+                category: 'Pemerintahan',
+                date: '06 Des 2026',
+                location: 'Buay Madang, OKU Timur',
+                views: 139,
+                summary: 'Pemerintah daerah terus mendorong percepatan pelayanan administrasi dan pemeliharaan akses jalan antar-kecamatan.',
+                image: 'https://placehold.co/700x450/065f46/ffffff?text=Pemerintahan+OKU+Timur',
+                content: '<p>Upaya peningkatan kualitas layanan publik dan infrastruktur penghubung antar-desa terus berjalan di berbagai kecamatan di OKU Timur.</p><p>Sinergi aparatur daerah dan masyarakat diharapkan mempercepat distribusi hasil pertanian serta mempermudah aktivitas warga sehari-hari.</p>'
+            },
+            {
+                id: 1701000000003,
+                title: 'Potensi Wisata Alam dan Ruang Terbuka Hijau untuk Rekreasi Keluarga',
+                category: 'Wisata',
+                date: '05 Des 2026',
+                location: 'Cempaka, OKU Timur',
+                views: 121,
+                summary: 'Destinasi wisata alam dan spot bersantai keluarga menawarkan udara segar serta panorama asri.',
+                image: 'https://placehold.co/700x450/92400e/ffffff?text=Wisata+Alam+OKU+Timur',
+                content: '<p>OKU Timur memiliki sejumlah titik wisata alam dan kawasan hijau yang cocok dikunjungi bersama keluarga saat akhir pekan.</p><p>Pengelola dan warga sekitar turut menjaga kelestarian lingkungan agar kawasan wisata tetap bersih dan asri.</p>'
+            },
+            {
+                id: 1701000000002,
+                title: 'Pelaku UMKM dan Pertanian Dorong Pertumbuhan Ekonomi Daerah',
+                category: 'Ekonomi',
+                date: '04 Des 2026',
+                location: 'Belitang II, OKU Timur',
+                views: 98,
+                summary: 'Komoditas unggulan daerah dan produk kreatif warga memperkuat perputaran ekonomi di tingkat kecamatan.',
+                image: 'https://placehold.co/700x450/0369a1/ffffff?text=Ekonomi+%26+UMKM+OKU+Timur',
+                content: '<p>Sektor pertanian dan usaha mikro di OKU Timur menjadi penopang utama aktivitas ekonomi masyarakat.</p><p>Pemanfaatan pemasaran digital membantu pelaku usaha menjangkau pembeli lebih luas tanpa meninggalkan kualitas produk lokal.</p>'
+            },
+            {
+                id: 1701000000001,
+                title: 'Pelestarian Tradisi dan Seni Budaya Daerah oleh Generasi Muda',
+                category: 'Budaya',
+                date: '03 Des 2026',
+                location: 'Martapura, OKU Timur',
+                views: 87,
+                summary: 'Sanggar seni dan kegiatan komunitas menjaga nilai budaya lokal agar tetap hidup di tengah arus modernisasi.',
+                image: 'https://placehold.co/700x450/1d4ed8/ffffff?text=Budaya+OKU+Timur',
+                content: '<p>Kekayaan tradisi dan budaya di OKU Timur terus diperkenalkan kepada generasi muda melalui berbagai kegiatan komunitas dan sanggar.</p><p>Partisipasi aktif pemuda menjadi kunci pelestarian identitas budaya daerah bagi masa depan.</p>'
+            }
+        ];
+
+        let newsList = [];
+        let commentsMap = {};
+        let activeCategory = 'Semua';
+        let searchTerm = '';
+        let heroIndex = 0;
+        let heroTimer = null;
+        let currentArticleId = null;
+        let adminPass = DEFAULT_PASS;
+        let secretTapCount = 0;
+        let secretTapTimer = null;
+
+        let portalConfig = {
+            heroTitle: 'Jelajah OKU Timur',
+            heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
+        };
+
+        function showToast(message) {
+            const toast = document.getElementById('toastBanner');
+            if (!toast) return;
+            toast.textContent = message;
+            toast.classList.remove('hidden');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3200);
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function setDefaultDate() {
+            const input = document.getElementById('adminDateInput');
+            if (!input) return;
+            const now = new Date();
+            input.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        }
+
+        function formatShortDate(iso) {
+            if (!iso) {
+                return new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+            }
+            const parts = iso.split('-');
+            if (parts.length === 3) {
+                const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                if (!Number.isNaN(dt.getTime())) {
+                    return dt.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+                }
+            }
+            return iso;
+        }
+
+        function loadState() {
+            try {
+                const savedPass = localStorage.getItem(STORAGE_KEYS.PASS);
+                if (savedPass && savedPass.trim()) adminPass = savedPass.trim();
+            } catch (e) {}
+
+            try {
+                const rawNews = localStorage.getItem(STORAGE_KEYS.NEWS);
+                if (rawNews) {
+                    const parsed = JSON.parse(rawNews);
+                    newsList = Array.isArray(parsed) && parsed.length > 0 ? parsed : [...INITIAL_NEWS];
+                } else {
+                    newsList = [...INITIAL_NEWS];
+                }
+            } catch (e) {
+                newsList = [...INITIAL_NEWS];
+            }
+
+            try {
+                const rawComments = localStorage.getItem(STORAGE_KEYS.COMMENTS);
+                if (rawComments) commentsMap = JSON.parse(rawComments) || {};
+            } catch (e) {
+                commentsMap = {};
+            }
+
+            try {
+                const rawConfig = localStorage.getItem(STORAGE_KEYS.CONFIG);
+                if (rawConfig) portalConfig = { ...portalConfig, ...JSON.parse(rawConfig) };
+            } catch (e) {}
+
+            try {
+                const savedFont = localStorage.getItem(STORAGE_KEYS.FONT) || 'md';
+                setFontScale(savedFont, false);
+            } catch (e) {
+                setFontScale('md', false);
+            }
+        }
+
+        function saveState() {
+            try { localStorage.setItem(STORAGE_KEYS.NEWS, JSON.stringify(newsList)); } catch (e) {}
+            try { localStorage.setItem(STORAGE_KEYS.COMMENTS, JSON.stringify(commentsMap)); } catch (e) {}
+            try { localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(portalConfig)); } catch (e) {}
+            try { localStorage.setItem(STORAGE_KEYS.PASS, adminPass); } catch (e) {}
+        }
+
+        function getCategoryColor(cat) {
+            const found = CATEGORY_META.find(c => c.name === cat);
+            return found ? found.color : 'bg-blue-600';
+        }
+
+        function renderTopNav() {
+            const nav = document.getElementById('topDesktopNav');
+            if (!nav) return;
+            const links = ['Beranda', 'Budaya', 'Pemerintahan', 'Olahraga', 'Teknologi', 'Kuliner'];
+            nav.innerHTML = links.map(label => {
+                const targetCat = label === 'Beranda' ? 'Semua' : label;
+                const isActive = activeCategory === targetCat && !searchTerm;
+                return `<button type="button" onclick="selectCategory('${targetCat}')"
+                    class="px-3.5 py-1.5 rounded-full transition ${isActive ? 'bg-blue-600 text-white shadow-2xs' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'}">${label}</button>`;
+            }).join('');
+        }
+
+        function renderHeroSlides() {
+            const track = document.getElementById('heroSlidesTrack');
+            const dots = document.getElementById('heroDots');
+            if (!track || !dots) return;
+
+            track.innerHTML = HERO_SLIDES.map((slide, idx) => {
+                const titleMain = idx === 0 ? portalConfig.heroTitle : `${slide.titlePrefix}${slide.titleHighlight}`;
+                const subText = idx === 0 ? portalConfig.heroSubtitle : slide.subtitle;
+                const activeClass = idx === heroIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none';
+                return `
+                    <div class="${activeClass} absolute inset-0 transition-opacity duration-500">
+                        <img src="${slide.image}" alt="${escapeHtml(titleMain)}"
+                            onerror="this.src='https://placehold.co/1400x600/0f2942/ffffff?text=Jelajah+OKU+Timur'"
+                            class="w-full h-full object-cover">
+                        <div class="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/55 to-slate-950/20"></div>
+                        <div class="relative z-10 h-full max-w-6xl mx-auto px-6 sm:px-10 flex flex-col justify-center">
+                            <span class="inline-flex items-center gap-1.5 w-fit px-3 py-1 rounded-full bg-blue-600/90 text-white text-xs font-semibold mb-3">
+                                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                                <span>${escapeHtml(slide.badge)}</span>
+                            </span>
+                            <h1 class="font-display font-extrabold text-3xl sm:text-5xl md:text-[54px] text-white leading-[1.1] tracking-tight max-w-2xl mb-3">
+                                ${escapeHtml(titleMain)}
+                            </h1>
+                            <p class="text-sm sm:text-base md:text-lg text-slate-200 max-w-xl mb-6 leading-relaxed">
+                                ${escapeHtml(subText)}
+                            </p>
+                            <div>
+                                <button type="button" onclick="scrollToAllNews()"
+                                    class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm shadow-md transition">
+                                    <span>${escapeHtml(slide.cta)}</span>
+                                    <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            dots.innerHTML = HERO_SLIDES.map((_, idx) => {
+                const active = idx === heroIndex;
+                return `<button type="button" onclick="goToHeroSlide(${idx})" aria-label="Slide ${idx + 1}"
+                    class="h-2 rounded-full transition-all ${active ? 'w-6 bg-white' : 'w-2 bg-white/50 hover:bg-white/80'}"></button>`;
+            }).join('');
+
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function goToHeroSlide(idx) {
+            heroIndex = (idx + HERO_SLIDES.length) % HERO_SLIDES.length;
+            renderHeroSlides();
+            restartHeroTimer();
+        }
+
+        function nextHeroSlide() {
+            goToHeroSlide(heroIndex + 1);
+        }
+
+        function prevHeroSlide() {
+            goToHeroSlide(heroIndex - 1);
+        }
+
+        function restartHeroTimer() {
+            clearInterval(heroTimer);
+            heroTimer = setInterval(() => {
+                heroIndex = (heroIndex + 1) % HERO_SLIDES.length;
+                renderHeroSlides();
+            }, 6000);
+        }
+
+        function renderCategoryStrip() {
+            const strip = document.getElementById('categoryIconStrip');
+            if (!strip) return;
+            strip.innerHTML = CATEGORY_META.map(cat => {
+                const selected = activeCategory === cat.name;
+                return `
+                    <button type="button" onclick="selectCategory('${cat.name}')"
+                        class="group flex items-center gap-2 px-3 py-2 rounded-xl shrink-0 transition ${selected ? 'bg-blue-50 dark:bg-blue-950/50 ring-1 ring-blue-500' : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'}">
+                        <span class="w-8 h-8 rounded-lg ${cat.color} text-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition">
+                            <i data-lucide="${cat.icon}" class="w-4 h-4"></i>
+                        </span>
+                        <span class="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">${cat.name}</span>
+                    </button>
+                `;
+            }).join('');
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function getFilteredNews() {
+            return newsList.filter(item => {
+                const matchCat = activeCategory === 'Semua' || item.category === activeCategory;
+                const haystack = `${item.title || ''} ${item.summary || ''} ${item.location || ''} ${item.category || ''}`.toLowerCase();
+                const matchSearch = !searchTerm || haystack.includes(searchTerm);
+                return matchCat && matchSearch;
+            });
+        }
+
+        function renderEditorialBlocks(filtered) {
+            const featSlot = document.getElementById('featuredArticleSlot');
+            const midSlot = document.getElementById('middleNewsSlot');
+            if (!featSlot || !midSlot) return;
+
+            if (filtered.length === 0) {
+                featSlot.innerHTML = `<div class="bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500">
+                    Berita tidak ditemukan.
+                </div>`;
+                midSlot.innerHTML = '';
+                return;
+            }
+
+            const mainArt = filtered[0];
+            const mainImg = mainArt.image || 'https://placehold.co/900x540/1e3a8a/ffffff?text=Jelajah+OKU+Timur';
+            featSlot.innerHTML = `
+                <article onclick="openArticle(${mainArt.id})"
+                    class="cursor-pointer group bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs hover:shadow-md transition">
+                    <div class="relative aspect-[16/10] overflow-hidden bg-slate-100 dark:bg-slate-800">
+                        <img src="${mainImg}" alt="${escapeHtml(mainArt.title)}"
+                            onerror="this.src='https://placehold.co/900x540/1e3a8a/ffffff?text=Jelajah+OKU+Timur'"
+                            class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                        <span class="absolute top-3 left-3 inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold text-white ${getCategoryColor(mainArt.category)}">
+                            ${escapeHtml(mainArt.category || 'Berita')}
+                        </span>
+                    </div>
+                    <div class="p-5">
+                        <h3 class="font-display font-extrabold text-lg sm:text-2xl text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition leading-snug mb-2">
+                            ${escapeHtml(mainArt.title)}
+                        </h3>
+                        <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2 mb-4">
+                            ${escapeHtml(mainArt.summary || '')}
+                        </p>
+                        <div class="flex items-center justify-between text-xs text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+                            <span>${escapeHtml(mainArt.location || 'OKU Timur')} • ${escapeHtml(mainArt.date || '')}</span>
+                            <span class="font-semibold text-blue-600 dark:text-sky-400">Baca →</span>
+                        </div>
+                    </div>
+                </article>
+            `;
+
+            const sideItems = filtered.slice(1, 3);
+            midSlot.innerHTML = sideItems.map(item => {
+                const thumb = item.image || 'https://placehold.co/400x300/1e293b/ffffff?text=OKU+Timur';
+                return `
+                    <article onclick="openArticle(${item.id})"
+                        class="cursor-pointer group bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-2xs hover:shadow-md transition flex gap-3.5 items-center">
+                        <img src="${thumb}" alt="${escapeHtml(item.title)}"
+                            onerror="this.src='https://placehold.co/400x300/1e293b/ffffff?text=OKU+Timur'"
+                            class="w-28 h-24 sm:w-32 sm:h-24 rounded-xl object-cover shrink-0 bg-slate-100 dark:bg-slate-800">
+                        <div class="min-w-0 flex-1">
+                            <span class="inline-block px-2.5 py-0.5 rounded-md text-[11px] font-bold text-white ${getCategoryColor(item.category)} mb-1.5">
+                                ${escapeHtml(item.category || 'Berita')}
+                            </span>
+                            <h4 class="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 leading-snug mb-1.5">
+                                ${escapeHtml(item.title)}
+                            </h4>
+                            <div class="flex items-center gap-2 text-[11px] text-slate-400">
+                                <span>${escapeHtml(item.date || '')}</span>
+                                <span>|</span>
+                                <span>👁 ${Number(item.views || 0)}</span>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        function renderPopularList() {
+            const container = document.getElementById('popularNewsList');
+            if (!container) return;
+
+            const ranked = [...newsList]
+                .sort((a, b) => Number(b.views || 0) - Number(a.views || 0))
+                .slice(0, 4);
+
+            container.innerHTML = ranked.map((item, idx) => {
+                const thumb = item.image || 'https://placehold.co/200x200/1e293b/ffffff?text=News';
+                return `
+                    <div onclick="openArticle(${item.id})" class="cursor-pointer group flex items-center gap-3">
+                        <span class="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                            ${idx + 1}
+                        </span>
+                        <img src="${thumb}" alt="${escapeHtml(item.title)}"
+                            onerror="this.src='https://placehold.co/200x200/1e293b/ffffff?text=News'"
+                            class="w-12 h-12 rounded-lg object-cover shrink-0 bg-slate-100 dark:bg-slate-800">
+                        <div class="min-w-0 flex-1">
+                            <h5 class="font-semibold text-xs sm:text-[13px] text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 leading-snug">
+                                ${escapeHtml(item.title)}
+                            </h5>
+                            <span class="text-[11px] text-slate-400">${Number(item.views || 0)} dibaca</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderAllNewsGrid(filtered) {
+            const grid = document.getElementById('allNewsGrid');
+            const heading = document.getElementById('allNewsHeading');
+            const counter = document.getElementById('newsCounterBadge');
+            if (!grid) return;
+
+            if (heading) {
+                heading.textContent = activeCategory === 'Semua' ? 'Kabar Terbaru OKU Timur' : `Kategori: ${activeCategory}`;
+            }
+            if (counter) {
+                counter.textContent = `${filtered.length} Berita`;
+            }
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `<div class="col-span-full bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
+                    Tidak ada berita yang cocok dengan pencarian atau kategori ini.
+                </div>`;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(item => {
+                const imgSrc = item.image || 'https://placehold.co/700x420/0f172a/ffffff?text=Jelajah+OKU+Timur';
+                return `
+                    <article onclick="openArticle(${item.id})"
+                        class="cursor-pointer group bg-white dark:bg-[#0e1629] rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs hover:shadow-md transition flex flex-col">
+                        <div class="relative aspect-video overflow-hidden bg-slate-100 dark:bg-slate-800">
+                            <img src="${imgSrc}" alt="${escapeHtml(item.title)}"
+                                onerror="this.src='https://placehold.co/700x420/0f172a/ffffff?text=Jelajah+OKU+Timur'"
+                                class="w-full h-full object-cover group-hover:scale-105 transition duration-300">
+                            <span class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-bold text-white ${getCategoryColor(item.category)}">
+                                ${escapeHtml(item.category || 'Berita')}
+                            </span>
+                        </div>
+                        <div class="p-4 flex-1 flex flex-col justify-between">
+                            <div>
+                                <div class="text-[11px] text-slate-400 mb-1.5">
+                                    ${escapeHtml(item.location || 'OKU Timur')} • ${escapeHtml(item.date || '')}
+                                </div>
+                                <h3 class="font-display font-bold text-base text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-sky-400 transition line-clamp-2 mb-1.5">
+                                    ${escapeHtml(item.title)}
+                                </h3>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                                    ${escapeHtml(item.summary || '')}
+                                </p>
+                            </div>
+                            <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                                <span>👁 ${Number(item.views || 0)}</span>
+                                <span class="font-semibold text-blue-600 dark:text-sky-400">Selengkapnya →</span>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        function renderPortal() {
+            const filtered = getFilteredNews();
+            renderTopNav();
+            renderCategoryStrip();
+            renderEditorialBlocks(filtered);
+            renderPopularList();
+            renderAllNewsGrid(filtered);
+        }
+
+        function selectCategory(cat) {
+            activeCategory = cat;
+            backToPortal();
+            renderPortal();
+        }
+
+        function syncSearch(val) {
+            searchTerm = (val || '').trim().toLowerCase();
+            const topInp = document.getElementById('topSearchInput');
+            const mobInp = document.getElementById('mobileSearchInput');
+            if (topInp && topInp.value !== val) topInp.value = val;
+            if (mobInp && mobInp.value !== val) mobInp.value = val;
+            renderPortal();
+        }
+
+        function scrollToAllNews() {
+            backToPortal();
+            const el = document.getElementById('allNewsSection');
+            if (el) el.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function sanitizeBodyHtml(raw) {
+            if (!raw) return '';
+            const trimmed = String(raw).trim();
+            if (!trimmed) return '';
+            if (!/<[a-z][\s\S]*>/i.test(trimmed)) {
+                return trimmed
+                    .replace(/\r\n/g, '\n')
+                    .split(/\n\s*\n+|\n+/)
+                    .map(p => p.trim())
+                    .filter(Boolean)
+                    .map(p => `<p>${escapeHtml(p)}</p>`)
+                    .join('');
+            }
+            const div = document.createElement('div');
+            div.innerHTML = trimmed;
+            div.querySelectorAll('script, style, iframe, object, embed').forEach(n => n.remove());
+            return div.innerHTML;
+        }
+
+        function openArticle(id) {
+            const art = newsList.find(n => Number(n.id) === Number(id));
+            if (!art) return;
+
+            currentArticleId = Number(art.id);
+            art.views = Number(art.views || 0) + 1;
+            saveState();
+
+            document.getElementById('portalHomeView').classList.add('hidden');
+            document.getElementById('articleReaderView').classList.remove('hidden');
+
+            const catBadge = document.getElementById('readerCategory');
+            catBadge.textContent = art.category || 'Berita';
+            catBadge.className = `px-3 py-1 rounded-full font-bold text-white ${getCategoryColor(art.category)}`;
+
+            document.getElementById('readerLocation').textContent = art.location || 'OKU Timur';
+            document.getElementById('readerDate').textContent = art.date || '';
+            document.getElementById('readerViews').textContent = `${art.views} kali dibaca`;
+            document.getElementById('readerTitle').textContent = art.title || '';
+
+            const img = document.getElementById('readerImage');
+            img.src = art.image || 'https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur';
+            img.alt = art.title || '';
+
+            document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(art.content || art.summary || '');
+            renderReaderComments(currentArticleId);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function backToPortal() {
+            currentArticleId = null;
+            document.getElementById('articleReaderView').classList.add('hidden');
+            document.getElementById('portalHomeView').classList.remove('hidden');
+            renderPortal();
+        }
+
+        function setFontScale(scale, persist = true) {
+            const sizes = { sm: '0.96rem', md: '1.06rem', lg: '1.22rem' };
+            document.documentElement.style.setProperty('--article-font-size', sizes[scale] || sizes.md);
+            ['sm', 'md', 'lg'].forEach(k => {
+                const btn = document.getElementById('font' + k.charAt(0).toUpperCase() + k.slice(1));
+                if (!btn) return;
+                btn.className = k === scale
+                    ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-white dark:bg-slate-700 text-blue-600 dark:text-amber-300 shadow-2xs'
+                    : 'px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-300';
+            });
+            if (persist) {
+                try { localStorage.setItem(STORAGE_KEYS.FONT, scale); } catch (e) {}
+            }
+        }
+
+        function renderReaderComments(articleId) {
+            const list = commentsMap[Number(articleId)] || [];
+            document.getElementById('readerCommentCount').textContent = String(list.length);
+            const container = document.getElementById('readerCommentsList');
+            if (list.length === 0) {
+                container.innerHTML = '<p class="text-xs text-slate-400">Belum ada komentar.</p>';
+                return;
+            }
+            container.innerHTML = list.map(c => `
+                <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70">
+                    <div class="flex items-center justify-between text-xs mb-1">
+                        <span class="font-bold text-slate-800 dark:text-slate-100">${escapeHtml(c.author)}</span>
+                        <span class="text-slate-400">${escapeHtml(c.time)}</span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">${escapeHtml(c.text)}</p>
+                </div>
+            `).join('');
+        }
+
+        function submitComment(e) {
+            e.preventDefault();
+            if (!currentArticleId) return;
+            const nameEl = document.getElementById('commentNameInput');
+            const bodyEl = document.getElementById('commentBodyInput');
+            const author = nameEl.value.trim();
+            const text = bodyEl.value.trim();
+            if (!author || !text) return;
+
+            const key = Number(currentArticleId);
+            const arr = commentsMap[key] || [];
+            arr.unshift({
+                id: Date.now(),
+                author,
+                text,
+                time: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+            });
+            commentsMap[key] = arr;
+            saveState();
+            renderReaderComments(key);
+            nameEl.value = '';
+            bodyEl.value = '';
+            showToast('Komentar berhasil dikirim');
+        }
+
+        // Hidden Admin Controls
+        function openAdminModal() {
+            document.getElementById('adminModal').classList.remove('hidden');
+            setDefaultDate();
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function closeAdminModal() {
+            document.getElementById('adminModal').classList.add('hidden');
+            if (window.location.hash === '#admin') {
+                history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+        }
+
+        function handleLogoSecretTap() {
+            secretTapCount += 1;
+            clearTimeout(secretTapTimer);
+            secretTapTimer = setTimeout(() => {
+                secretTapCount = 0;
+            }, 2000);
+            if (secretTapCount >= 5) {
+                secretTapCount = 0;
+                openAdminModal();
+            }
+        }
+
+        function handleAdminLogin(e) {
+            e.preventDefault();
+            const input = document.getElementById('adminPassInput');
+            if (input.value === adminPass) {
+                document.getElementById('adminLoginBox').classList.add('hidden');
+                document.getElementById('adminPanelBox').classList.remove('hidden');
+                switchAdminTab('write');
+                input.value = '';
+            } else {
+                showToast('Sandi admin salah');
+            }
+        }
+
+        function switchAdminTab(tab) {
+            const map = {
+                write: ['adminWriteForm', 'adminTabWrite'],
+                manage: ['adminManageList', 'adminTabManage'],
+                config: ['adminConfigBox', 'adminTabConfig']
+            };
+            Object.entries(map).forEach(([key, [boxId, btnId]]) => {
+                document.getElementById(boxId).classList.toggle('hidden', key !== tab);
+                const btn = document.getElementById(btnId);
+                btn.className = key === tab
+                    ? 'px-4 py-2.5 text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-sky-400'
+                    : 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300';
+            });
+            if (tab === 'manage') renderAdminManageList();
+            if (tab === 'config') {
+                document.getElementById('configHeroTitle').value = portalConfig.heroTitle;
+                document.getElementById('configHeroSubtitle').value = portalConfig.heroSubtitle;
+            }
+        }
+
+        function tidyEditorText() {
+            const ta = document.getElementById('adminBodyInput');
+            const raw = (ta.value || '').trim();
+            if (!raw) return;
+            ta.value = raw
+                .replace(/\r\n/g, '\n')
+                .split(/\n+/)
+                .map(line => line.replace(/\s+/g, ' ').trim())
+                .filter(Boolean)
+                .join('\n\n');
+            showToast('Paragraf dirapikan');
+        }
+
+        function compressImage(file, maxW = 900, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const ratio = img.width > maxW ? maxW / img.width : 1;
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.max(1, Math.round(img.width * ratio));
+                        canvas.height = Math.max(1, Math.round(img.height * ratio));
+                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = reject;
+                    img.src = reader.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleAdminImageUpload(e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            try {
+                document.getElementById('adminImageInput').value = await compressImage(file);
+                showToast('Foto siap digunakan');
+            } catch (err) {
+                showToast('Gagal memuat gambar');
+            }
+        }
+
+        function createNewsArticle(e) {
+            e.preventDefault();
+            const title = document.getElementById('adminTitleInput').value.trim();
+            const category = document.getElementById('adminCategoryInput').value;
+            const location = document.getElementById('adminLocationInput').value.trim() || 'OKU Timur';
+            const dateIso = document.getElementById('adminDateInput').value;
+            const image = document.getElementById('adminImageInput').value.trim() || 'https://placehold.co/900x540/0f2942/ffffff?text=Jelajah+OKU+Timur';
+            const rawBody = document.getElementById('adminBodyInput').value.trim();
+            if (!title || !rawBody) return;
+
+            const htmlBody = sanitizeBodyHtml(rawBody);
+            const summary = htmlBody.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
+
+            newsList.unshift({
+                id: Date.now(),
+                title,
+                category,
+                date: formatShortDate(dateIso),
+                location,
+                views: 1,
+                summary,
+                image,
+                content: htmlBody
+            });
+
+            saveState();
+            renderPortal();
+
+            document.getElementById('adminTitleInput').value = '';
+            document.getElementById('adminImageInput').value = '';
+            document.getElementById('adminBodyInput').value = '';
+            setDefaultDate();
+            closeAdminModal();
+            showToast('Berita berhasil dipublikasikan');
+        }
+
+        function renderAdminManageList() {
+            const box = document.getElementById('adminManageList');
+            if (!box) return;
+            if (!newsList.length) {
+                box.innerHTML = '<p class="text-sm text-slate-500">Belum ada berita.</p>';
+                return;
+            }
+            box.innerHTML = newsList.map(item => `
+                <div class="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <h4 class="font-bold text-sm text-slate-900 dark:text-white truncate">${escapeHtml(item.title)}</h4>
+                        <p class="text-xs text-slate-400">${escapeHtml(item.category)} • ${escapeHtml(item.date)} • 👁 ${Number(item.views || 0)}</p>
+                    </div>
+                    <button type="button" onclick="removeArticle(${item.id})" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold shrink-0">
+                        Hapus
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function removeArticle(id) {
+            newsList = newsList.filter(item => Number(item.id) !== Number(id));
+            saveState();
+            renderPortal();
+            renderAdminManageList();
+            showToast('Berita dihapus');
+        }
+
+        function saveAdminConfig() {
+            const title = document.getElementById('configHeroTitle').value.trim();
+            const subtitle = document.getElementById('configHeroSubtitle').value.trim();
+            const newPass = document.getElementById('configNewPass').value.trim();
+            if (title) portalConfig.heroTitle = title;
+            if (subtitle) portalConfig.heroSubtitle = subtitle;
+            if (newPass) {
+                adminPass = newPass;
+                document.getElementById('configNewPass').value = '';
+            }
+            saveState();
+            renderHeroSlides();
+            showToast('Pengaturan disimpan');
+        }
+
+        function resetDemoData() {
+            newsList = [...INITIAL_NEWS];
+            commentsMap = {};
+            adminPass = DEFAULT_PASS;
+            portalConfig = {
+                heroTitle: 'Jelajah OKU Timur',
+                heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
+            };
+            saveState();
+            renderPortal();
+            renderHeroSlides();
+            renderAdminManageList();
+            showToast('Data dikembalikan ke bawaan');
+        }
+
+        function toggleDarkMode() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            try { localStorage.setItem(STORAGE_KEYS.DARK, isDark ? '1' : '0'); } catch (e) {}
+            const icon = document.getElementById('themeIcon');
+            if (icon) icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function checkAdminTrigger() {
+            if (window.location.hash === '#admin') {
+                openAdminModal();
+            }
+        }
+
+        window.addEventListener('hashchange', checkAdminTrigger);
+        window.addEventListener('keydown', (e) => {
+            if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') {
+                e.preventDefault();
+                openAdminModal();
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            try {
+                if (localStorage.getItem(STORAGE_KEYS.DARK) === '1') {
+                    document.documentElement.classList.add('dark');
+                    const icon = document.getElementById('themeIcon');
+                    if (icon) icon.setAttribute('data-lucide', 'sun');
+                }
+            } catch (e) {}
+
+            loadState();
+            setDefaultDate();
+            renderPortal();
+            renderHeroSlides();
+            restartHeroTimer();
+            checkAdminTrigger();
+
+            if (window.lucide) window.lucide.createIcons();
+        });
+    </script>
+</body>
+</html>

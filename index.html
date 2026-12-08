@@ -949,6 +949,13 @@
                 if (!origin || origin === 'null' || window.location.protocol === 'about:') {
                     return true;
                 }
+                // Deteksi iframe sandbox / Canvas yang membatasi WebSocket
+                if (window.frameElement && window.frameElement.hasAttribute('sandbox')) {
+                    const sandboxAttr = String(window.frameElement.getAttribute('sandbox') || '').toLowerCase();
+                    if (!sandboxAttr.includes('allow-same-origin')) {
+                        return true;
+                    }
+                }
                 return false;
             } catch (e) {
                 return true;
@@ -976,6 +983,37 @@
             }
         }, true);
 
+        // Cegah RealtimeClient milik Supabase memicu SecurityError saat WebSocket diblokir di Canvas
+        function patchSupabaseRealtimeForCanvas(client) {
+            if (!client || !client.realtime) return false;
+            try {
+                const rt = client.realtime;
+                const origConnect = typeof rt.connect === 'function' ? rt.connect.bind(rt) : null;
+                rt.connect = function safeConnect(...args) {
+                    if (isRealtimeSocketBlocked) {
+                        return;
+                    }
+                    try {
+                        // Uji konstruktor WebSocket dengan URL dummy/nyata di dalam try/catch
+                        const probeUrl = (typeof rt.endPointURL === 'function')
+                            ? rt.endPointURL()
+                            : `${SUPABASE_CONFIG.URL.replace(/^http/i, 'ws')}/realtime/v1/websocket`;
+                        const probeSocket = new window.WebSocket(probeUrl);
+                        probeSocket.close();
+                        if (origConnect) {
+                            return origConnect(...args);
+                        }
+                    } catch (wsErr) {
+                        startCloudPollingFallback();
+                    }
+                };
+                return true;
+            } catch (e) {
+                startCloudPollingFallback();
+                return false;
+            }
+        }
+
         // Inisialisasi Supabase client & langganan Realtime instan (dengan fallback aman di Canvas)
         function initSupabaseRealtime() {
             const cleanUrl = String(SUPABASE_CONFIG.URL || '').trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
@@ -988,9 +1026,15 @@
 
             try {
                 supabaseClient = window.supabase.createClient(cleanUrl, cleanKey);
-                fetchCloudSnapshot();
 
                 if (checkWebSocketBlocked()) {
+                    isRealtimeSocketBlocked = true;
+                }
+                patchSupabaseRealtimeForCanvas(supabaseClient);
+
+                fetchCloudSnapshot();
+
+                if (isRealtimeSocketBlocked) {
                     startCloudPollingFallback();
                     return;
                 }

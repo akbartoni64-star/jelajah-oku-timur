@@ -559,6 +559,8 @@
         let isFetchingSnapshot = false;
         let lastFailedArticleId = null;
         let toastTimer = null;
+        let lastPortalRenderSignature = '';
+        let lastHeroRenderSignature = '';
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
@@ -627,8 +629,8 @@
             dateInput.value = `${yyyy}-${mm}-${dd}`;
         }
 
-        function showToast(msg) {
-            if (!isAdminAuthenticated) return;
+        function showToast(msg, force = false) {
+            if (!isAdminAuthenticated && !force) return;
             const el = document.getElementById('toastBanner');
             if (!el || !msg) return;
             el.textContent = msg;
@@ -1030,10 +1032,16 @@
             if (window.lucide) window.lucide.createIcons();
         }
 
-        function renderHeroSlides() {
+        function renderHeroSlides(force = false) {
             const track = document.getElementById('heroSlidesTrack');
             const dots = document.getElementById('heroDots');
             if (!track) return;
+
+            const heroSig = `${heroIndex}|${portalConfig.heroTitle}|${portalConfig.heroSubtitle}`;
+            if (!force && heroSig === lastHeroRenderSignature && track.children.length > 0) {
+                return;
+            }
+            lastHeroRenderSignature = heroSig;
 
             track.innerHTML = HERO_SLIDES.map((slide, idx) => {
                 const activeClass = idx === heroIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none';
@@ -1104,14 +1112,27 @@
             });
         }
 
-        function renderPortal() {
+        function buildPortalSignature(filtered) {
+            const popular = [...newsList].sort((a, b) => Number(b.views || 0) - Number(a.views || 0)).slice(0, 4);
+            const fSig = filtered.map(i => `${i.id}:${i.title}:${i.category}:${i.date}:${i.location}:${i.views}:${i.summary}:${i.image}`).join('|');
+            const pSig = popular.map(i => `${i.id}:${i.title}:${i.views}:${i.image}`).join('|');
+            return `${activeCategory}||${searchTerm}||${currentArticleId || ''}||${fSig}||${pSig}`;
+        }
+
+        function renderPortal(force = false) {
             renderNavigationAndCategories();
 
             const filtered = getFilteredNews();
+            const nextSig = buildPortalSignature(filtered);
+            const allGrid = document.getElementById('allNewsGrid');
+            if (!force && nextSig === lastPortalRenderSignature && allGrid && allGrid.children.length > 0) {
+                return;
+            }
+            lastPortalRenderSignature = nextSig;
+
             const featuredSlot = document.getElementById('featuredArticleSlot');
             const middleSlot = document.getElementById('middleNewsSlot');
             const popularSlot = document.getElementById('popularNewsList');
-            const allGrid = document.getElementById('allNewsGrid');
             const heading = document.getElementById('allNewsHeading');
             const counter = document.getElementById('newsCounterBadge');
 
@@ -1494,7 +1515,7 @@
                 renderAdminManageList();
                 showToast('Berhasil masuk mode redaksi');
             } else {
-                showToast('Sandi admin salah');
+                showToast('Sandi admin salah', true);
             }
         }
 
@@ -1771,6 +1792,10 @@
 
         function applyHashNavigation() {
             const rawHash = String(window.location.hash || '').trim();
+            if (rawHash.toLowerCase() === '#admin') {
+                openAdminModal();
+                return;
+            }
             if (!rawHash || rawHash === '#') {
                 if (currentArticleId || pendingUrlArticleId) {
                     isSyncingFromUrl = true;

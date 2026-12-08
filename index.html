@@ -9,8 +9,9 @@
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- Pustaka Mammoth untuk mengekstrak teks & paragraf dari file .docx -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
+    <!-- Supabase JS SDK v2 via CDN untuk sinkronisasi database & Realtime -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script>
-        // Konfigurasi Tailwind agar mendukung dark mode berbasis class dan font kustom
         tailwind.config = {
             darkMode: 'class',
             theme: {
@@ -83,7 +84,7 @@
             <!-- Desktop Menu -->
             <nav id="topDesktopNav" class="hidden lg:flex items-center gap-1 text-sm font-semibold text-slate-600 dark:text-slate-300"></nav>
 
-            <!-- Right Search, Status & Theme Controls (Tanpa tombol admin terbuka) -->
+            <!-- Right Search, Status & Theme Controls -->
             <div class="flex items-center gap-2">
                 <div class="relative hidden sm:block w-52 md:w-64">
                     <input id="topSearchInput" type="text" oninput="syncSearch(this.value)" placeholder="Cari berita..."
@@ -91,10 +92,10 @@
                     <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"></i>
                 </div>
 
-                <span id="cloudStatusBadge" title="Status Penyimpanan Lokal"
+                <span id="cloudStatusBadge" title="Status Koneksi & Sinkronisasi"
                     class="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                    <span>Siap</span>
+                    <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span id="cloudStatusText">Siap</span>
                 </span>
 
                 <button type="button" onclick="toggleDarkMode()" aria-label="Ganti Tema"
@@ -125,7 +126,6 @@
             <section class="relative rounded-3xl overflow-hidden shadow-lg border border-slate-200/70 dark:border-slate-800 bg-slate-900 mb-6">
                 <div id="heroSlidesTrack" class="relative h-[330px] sm:h-[385px] md:h-[420px]"></div>
 
-                <!-- Slide Arrows -->
                 <button type="button" onclick="prevHeroSlide()" aria-label="Slide Sebelumnya"
                     class="w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center absolute right-14 bottom-5 z-20 transition">
                     <i data-lucide="chevron-left" class="w-4 h-4"></i>
@@ -135,7 +135,6 @@
                     <i data-lucide="chevron-right" class="w-4 h-4"></i>
                 </button>
 
-                <!-- Slide Dots -->
                 <div id="heroDots" class="flex items-center gap-2 absolute left-1/2 -translate-x-1/2 bottom-5 z-20"></div>
             </section>
 
@@ -150,7 +149,7 @@
                 </div>
             </section>
 
-            <!-- Editorial Top Grid: Featured + Side Stack + Berita Terpopuler -->
+            <!-- Editorial Top Grid -->
             <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-9">
                 <div id="featuredArticleSlot" class="lg:col-span-5"></div>
                 <div id="middleNewsSlot" class="lg:col-span-4 flex flex-col gap-4"></div>
@@ -202,7 +201,6 @@
                     <span>Kembali ke Berita</span>
                 </button>
 
-                <!-- Font Size Controls -->
                 <div class="inline-flex items-center gap-1 bg-slate-200/80 dark:bg-slate-800 p-1 rounded-xl">
                     <button type="button" id="fontSm" onclick="setFontScale('sm')" class="px-2.5 py-1 rounded-lg text-xs font-bold">A-</button>
                     <button type="button" id="fontMd" onclick="setFontScale('md')" class="px-2.5 py-1 rounded-lg text-xs font-bold">A</button>
@@ -232,7 +230,6 @@
 
                 <div id="readerBody" class="article-body text-slate-700 dark:text-slate-200"></div>
 
-                <!-- Comments Section -->
                 <section class="mt-10 pt-7 border-t border-slate-200 dark:border-slate-800">
                     <h2 class="font-display font-extrabold text-lg text-slate-900 dark:text-white mb-4">
                         Komentar Pembaca (<span id="readerCommentCount">0</span>)
@@ -264,7 +261,7 @@
         </div>
     </footer>
 
-    <!-- HIDDEN ADMIN MODAL (Buka via #admin, Ctrl+Shift+A, atau klik logo 5x) -->
+    <!-- HIDDEN ADMIN MODAL -->
     <div id="adminModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
         <div class="bg-white dark:bg-[#0e1629] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl my-auto max-h-[90vh] overflow-y-auto">
             <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
@@ -278,10 +275,9 @@
                 </button>
             </div>
 
-            <!-- Login Box -->
             <form id="adminLoginBox" onsubmit="handleAdminLogin(event)" class="space-y-4 py-2">
                 <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                    Masukkan sandi redaksi untuk menambah, menghapus, atau mengatur tampilan portal.
+                    Masukkan sandi redaksi untuk menambah, mengedit, menghapus, atau mengatur tampilan portal.
                 </p>
                 <input id="adminPassInput" type="password" required placeholder="Sandi admin..."
                     class="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
@@ -293,7 +289,6 @@
                 </div>
             </form>
 
-            <!-- Admin Workspace -->
             <div id="adminPanelBox" class="hidden">
                 <div class="flex border-b border-slate-200 dark:border-slate-800 mb-4">
                     <button type="button" id="adminTabWrite" onclick="switchAdminTab('write')"
@@ -312,7 +307,6 @@
 
                 <!-- Tab 1: Write News -->
                 <form id="adminWriteForm" onsubmit="createNewsArticle(event)" class="space-y-3.5">
-                    <!-- Kotak Import File Dokumen Artikel (.doc, .docx, .txt) -->
                     <div class="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                             <p class="text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -385,7 +379,6 @@
                             class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"></textarea>
                     </div>
 
-                    <!-- Indikator & tombol batal saat sedang mengedit berita yang sudah ada -->
                     <div id="adminEditBanner" class="hidden p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex items-center justify-between gap-2 text-xs">
                         <span class="font-bold text-amber-800 dark:text-amber-300">Sedang mengedit berita terpilih</span>
                         <button type="button" onclick="cancelEditArticle()" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700">
@@ -435,6 +428,12 @@
     </div>
 
     <script>
+        // Isi URL & ANON_KEY dari Supabase Project Settings -> API agar aktif mode Realtime lintas perangkat
+        const SUPABASE_CONFIG = {
+            URL: '',
+            ANON_KEY: ''
+        };
+
         const STORAGE_KEYS = {
             NEWS: 'jelajah_okutimur_portal_news_v1',
             COMMENTS: 'jelajah_okutimur_portal_comments_v1',
@@ -557,13 +556,197 @@
         let secretTapCount = 0;
         let secretTapTimer = null;
         let isSyncingFromUrl = false;
+        let supabaseClient = null;
+        let realtimeChannel = null;
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
             heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
         };
 
-        // Menyinkronkan hash URL agar setiap kategori atau artikel yang dibuka memiliki tautan yang jelas
+        function isSupabaseReady() {
+            return Boolean(
+                SUPABASE_CONFIG.URL &&
+                SUPABASE_CONFIG.ANON_KEY &&
+                window.supabase &&
+                typeof window.supabase.createClient === 'function'
+            );
+        }
+
+        function setCloudBadge(mode, label) {
+            const dot = document.getElementById('cloudStatusDot');
+            const text = document.getElementById('cloudStatusText');
+            if (!dot || !text) return;
+            text.textContent = label;
+            dot.className = 'w-2 h-2 rounded-full ' + (
+                mode === 'live' ? 'bg-emerald-500 animate-pulse' :
+                mode === 'warn' ? 'bg-amber-500' : 'bg-sky-500'
+            );
+        }
+
+        function mapRowToArticle(row) {
+            return {
+                id: Number(row.id),
+                title: row.title || '',
+                category: row.category || 'Budaya',
+                date: row.date_label || '',
+                location: row.location || 'OKU Timur',
+                views: Number(row.views || 0),
+                summary: row.summary || '',
+                image: row.image || '',
+                content: row.content || ''
+            };
+        }
+
+        function mapArticleToRow(art) {
+            return {
+                id: Number(art.id),
+                title: art.title || '',
+                category: art.category || 'Budaya',
+                date_label: art.date || '',
+                location: art.location || 'OKU Timur',
+                views: Number(art.views || 0),
+                summary: art.summary || '',
+                image: art.image || '',
+                content: art.content || ''
+            };
+        }
+
+        async function upsertArticleToCloud(art) {
+            if (!isSupabaseReady() || !supabaseClient) return;
+            try {
+                const { error } = await supabaseClient
+                    .from('news')
+                    .upsert(mapArticleToRow(art), { onConflict: 'id' });
+                if (error) setCloudBadge('warn', 'Sinkronisasi Tertunda');
+            } catch (e) {
+                setCloudBadge('warn', 'Sinkronisasi Tertunda');
+            }
+        }
+
+        async function deleteArticleFromCloud(id) {
+            if (!isSupabaseReady() || !supabaseClient) return;
+            try {
+                await supabaseClient.from('news').delete().eq('id', Number(id));
+            } catch (e) {}
+        }
+
+        async function insertCommentToCloud(articleId, commentObj) {
+            if (!isSupabaseReady() || !supabaseClient) return;
+            try {
+                await supabaseClient.from('comments').insert({
+                    id: Number(commentObj.id || Date.now()),
+                    article_id: Number(articleId),
+                    author: commentObj.author,
+                    body: commentObj.text,
+                    time_label: commentObj.time
+                });
+            } catch (e) {}
+        }
+
+        async function saveConfigToCloud() {
+            if (!isSupabaseReady() || !supabaseClient) return;
+            try {
+                await supabaseClient.from('portal_config').upsert({
+                    id: 'main',
+                    hero_title: portalConfig.heroTitle,
+                    hero_subtitle: portalConfig.heroSubtitle,
+                    admin_pass: adminPass,
+                    updated_at: new Date().toISOString()
+                }, { onConflict: 'id' });
+            } catch (e) {}
+        }
+
+        async function fetchCloudSnapshot(seedIfEmpty = false) {
+            if (!isSupabaseReady() || !supabaseClient) return;
+            try {
+                const [newsRes, commentsRes, configRes] = await Promise.all([
+                    supabaseClient.from('news').select('*').order('id', { ascending: false }),
+                    supabaseClient.from('comments').select('*').order('id', { ascending: false }),
+                    supabaseClient.from('portal_config').select('*').eq('id', 'main').maybeSingle()
+                ]);
+
+                if (!newsRes.error && Array.isArray(newsRes.data)) {
+                    if (newsRes.data.length === 0 && seedIfEmpty && INITIAL_NEWS.length > 0) {
+                        await supabaseClient.from('news').upsert(INITIAL_NEWS.map(mapArticleToRow), { onConflict: 'id' });
+                        newsList = [...INITIAL_NEWS];
+                    } else if (newsRes.data.length > 0 || !seedIfEmpty) {
+                        newsList = newsRes.data.map(mapRowToArticle);
+                    }
+                }
+
+                if (!commentsRes.error && Array.isArray(commentsRes.data)) {
+                    const nextMap = {};
+                    commentsRes.data.forEach(c => {
+                        const key = Number(c.article_id);
+                        if (!nextMap[key]) nextMap[key] = [];
+                        nextMap[key].push({
+                            id: Number(c.id),
+                            author: c.author || '',
+                            text: c.body || '',
+                            time: c.time_label || ''
+                        });
+                    });
+                    commentsMap = nextMap;
+                }
+
+                if (!configRes.error && configRes.data) {
+                    portalConfig = {
+                        heroTitle: configRes.data.hero_title || portalConfig.heroTitle,
+                        heroSubtitle: configRes.data.hero_subtitle || portalConfig.heroSubtitle
+                    };
+                    if (configRes.data.admin_pass) {
+                        adminPass = String(configRes.data.admin_pass);
+                    }
+                }
+
+                saveState();
+                renderPortal();
+                renderHeroSlides();
+                if (currentArticleId) {
+                    const activeArt = newsList.find(n => Number(n.id) === Number(currentArticleId));
+                    if (activeArt) {
+                        document.getElementById('readerViews').textContent = `${activeArt.views} kali dibaca`;
+                        renderReaderComments(currentArticleId);
+                    }
+                }
+                if (!document.getElementById('adminManageList').classList.contains('hidden')) {
+                    renderAdminManageList();
+                }
+            } catch (e) {
+                setCloudBadge('warn', 'Mode Lokal');
+            }
+        }
+
+        function initSupabaseRealtime() {
+            if (!isSupabaseReady()) {
+                setCloudBadge('local', 'Lokal');
+                return;
+            }
+
+            supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.URL, SUPABASE_CONFIG.ANON_KEY);
+            setCloudBadge('live', 'Realtime');
+
+            fetchCloudSnapshot(true);
+
+            realtimeChannel = supabaseClient
+                .channel('jelajah-okutimur-realtime')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, () => {
+                    fetchCloudSnapshot(false);
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
+                    fetchCloudSnapshot(false);
+                })
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, () => {
+                    fetchCloudSnapshot(false);
+                })
+                .subscribe((status) => {
+                    if (status === 'SUBSCRIBED') {
+                        setCloudBadge('live', 'Realtime');
+                    }
+                });
+        }
+
         function syncUrlLocation(options = {}) {
             if (isSyncingFromUrl) return;
             try {
@@ -584,7 +767,6 @@
             } catch (e) {}
         }
 
-        // Membaca hash URL saat halaman dimuat atau berubah (back/forward/link)
         function applyUrlLocation() {
             const rawHash = decodeURIComponent((window.location.hash || '').trim());
             if (!rawHash) {
@@ -658,7 +840,6 @@
             input.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         }
 
-        // Mengubah format tanggal tampilan (contoh: "08 Des 2026") menjadi format input type="date" ("2026-12-08")
         function parseDisplayDateToIso(displayDate) {
             if (!displayDate) return '';
             if (/^\d{4}-\d{2}-\d{2}$/.test(displayDate)) return displayDate;
@@ -679,7 +860,6 @@
             return '';
         }
 
-        // Mengubah HTML paragraf menjadi teks biasa berjarak antar-paragraf untuk diedit di textarea
         function htmlToEditableText(htmlOrText) {
             if (!htmlOrText) return '';
             const div = document.createElement('div');
@@ -717,7 +897,6 @@
             showToast('Mode edit dibatalkan');
         }
 
-        // Memuat data berita yang dipilih ke form Tulis Berita untuk diedit
         function startEditArticle(id) {
             const target = newsList.find(item => Number(item.id) === Number(id));
             if (!target) return;
@@ -1124,6 +1303,7 @@
             currentArticleId = Number(art.id);
             art.views = Number(art.views || 0) + 1;
             saveState();
+            upsertArticleToCloud(art);
 
             document.getElementById('portalHomeView').classList.add('hidden');
             document.getElementById('articleReaderView').classList.remove('hidden');
@@ -1210,13 +1390,17 @@
                 year: 'numeric'
             });
 
-            commentsMap[key].unshift({
+            const newComment = {
+                id: Date.now(),
                 author,
                 text,
                 time: timeLabel
-            });
+            };
 
+            commentsMap[key].unshift(newComment);
             saveState();
+            insertCommentToCloud(key, newComment);
+
             nameEl.value = '';
             bodyEl.value = '';
             renderReaderComments(key);
@@ -1269,7 +1453,6 @@
             showToast('Paragraf berhasil dirapikan');
         }
 
-        // Berpindah antar tab Tulis Berita, Kelola Berita, dan Pengaturan di panel admin
         function switchAdminTab(tab) {
             const tabWrite = document.getElementById('adminTabWrite');
             const tabManage = document.getElementById('adminTabManage');
@@ -1315,7 +1498,6 @@
             }
         }
 
-        // Mengekstrak teks & gambar pertama dari file .docx menggunakan Mammoth, atau fallback pembacaan teks untuk .doc/.txt
         async function extractContentFromDocument(file) {
             const fileName = (file.name || '').toLowerCase();
             if (fileName.endsWith('.docx') && window.mammoth) {
@@ -1352,7 +1534,6 @@
                 reader.readAsText(file);
             });
 
-            // Jika file .doc biner lama, bersihkan karakter kontrol agar mudah dibaca & dirapikan
             if (fileName.endsWith('.doc')) {
                 const cleaned = rawText
                     .replace(/[^\x09\x0A\x0D\x20-\x7E\u00A0-\uFFFF]/g, ' ')
@@ -1365,7 +1546,6 @@
             return { text: rawText, image: '' };
         }
 
-        // Menangani proses import dokumen artikel dan mengisi form judul, isi berita, serta gambar jika ada
         async function handleAdminDocImport(e) {
             const inputEl = e.target;
             const file = inputEl && inputEl.files && inputEl.files[0];
@@ -1392,7 +1572,6 @@
                     return;
                 }
 
-                // Jika kolom judul kosong, gunakan baris pertama sebagai judul dan sisanya sebagai isi berita
                 if (titleEl && !titleEl.value.trim() && normalized.length > 1) {
                     titleEl.value = normalized[0].slice(0, 140);
                     bodyEl.value = normalized.slice(1).join('\n\n');
@@ -1472,7 +1651,7 @@
             if (editingArticleId !== null) {
                 const idx = newsList.findIndex(item => Number(item.id) === Number(editingArticleId));
                 if (idx !== -1) {
-                    newsList[idx] = {
+                    const updatedItem = {
                         ...newsList[idx],
                         title,
                         category,
@@ -1482,8 +1661,10 @@
                         image,
                         content: htmlBody
                     };
+                    newsList[idx] = updatedItem;
+                    saveState();
+                    upsertArticleToCloud(updatedItem);
                 }
-                saveState();
                 renderPortal();
                 resetWriteFormState();
                 closeAdminModal();
@@ -1491,7 +1672,7 @@
                 return;
             }
 
-            newsList.unshift({
+            const createdItem = {
                 id: Date.now(),
                 title,
                 category,
@@ -1501,9 +1682,11 @@
                 summary,
                 image,
                 content: htmlBody
-            });
+            };
 
+            newsList.unshift(createdItem);
             saveState();
+            upsertArticleToCloud(createdItem);
             renderPortal();
 
             resetWriteFormState();
@@ -1542,6 +1725,7 @@
             }
             newsList = newsList.filter(item => Number(item.id) !== Number(id));
             saveState();
+            deleteArticleFromCloud(id);
             renderPortal();
             renderAdminManageList();
             showToast('Berita dihapus');
@@ -1558,6 +1742,7 @@
                 document.getElementById('configNewPass').value = '';
             }
             saveState();
+            saveConfigToCloud();
             renderHeroSlides();
             showToast('Pengaturan disimpan');
         }
@@ -1571,6 +1756,8 @@
                 heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
             };
             saveState();
+            saveConfigToCloud();
+            newsList.forEach(item => upsertArticleToCloud(item));
             renderPortal();
             renderHeroSlides();
             renderAdminManageList();
@@ -1616,6 +1803,7 @@
             renderPortal();
             renderHeroSlides();
             restartHeroTimer();
+            initSupabaseRealtime();
             checkAdminTrigger();
             syncUrlLocation({ preserveAdmin: true });
 

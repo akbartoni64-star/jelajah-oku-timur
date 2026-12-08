@@ -466,22 +466,22 @@
                 <!-- Tab 3: Settings -->
                 <div id="adminTabSettings" class="hidden space-y-4 max-w-xl">
                     <div>
-                        <label class="block text-xs font-bold mb-1">Judul Portal</label>
+                        <label for="cfgHeroTitle" class="block text-xs font-bold mb-1">Judul Portal</label>
                         <input id="cfgHeroTitle" type="text" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
                     </div>
                     <div>
-                        <label class="block text-xs font-bold mb-1">Tagline / Subjudul Portal</label>
+                        <label for="cfgHeroSubtitle" class="block text-xs font-bold mb-1">Subjudul Portal</label>
                         <input id="cfgHeroSubtitle" type="text" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
                     </div>
                     <div>
-                        <label class="block text-xs font-bold mb-1">Sandi Admin Baru</label>
+                        <label for="cfgAdminPass" class="block text-xs font-bold mb-1">Sandi Redaksi</label>
                         <input id="cfgAdminPass" type="text" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
                     </div>
                     <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
-                        <button type="button" id="resetDemoDataBtn" class="px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-xs font-bold">
-                            Pulihkan Berita Bawaan
+                        <button type="button" id="resetDemoDataBtn" class="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-bold hover:bg-rose-100 transition">
+                            Pulihkan Data Bawaan
                         </button>
-                        <button type="button" id="saveAdminConfigBtn" class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold">
+                        <button type="button" id="saveAdminConfigBtn" class="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition">
                             Simpan Pengaturan
                         </button>
                     </div>
@@ -873,22 +873,6 @@
             };
         }
 
-        function mapArticleToRow(article) {
-            const safeContent = sanitizeBodyHtml(article.content);
-            const isDefaultPlaceholder = !article.image || String(article.image).startsWith('data:image/svg+xml');
-            return {
-                id: Number(article.id),
-                title: String(article.title || '').trim(),
-                category: String(article.category || 'Budaya').trim(),
-                date_label: String(article.dateLabel || '').trim(),
-                location: String(article.location || 'OKU Timur').trim(),
-                views: Number(article.views || 0),
-                summary: String(article.summary || '').trim(),
-                image: isDefaultPlaceholder ? '' : String(article.image || '').trim(),
-                content: safeContent
-            };
-        }
-
         function isPlaceholderCover(imgSrc) {
             if (!imgSrc) return true;
             const s = String(imgSrc).trim();
@@ -949,7 +933,8 @@
             }
             try {
                 supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.URL, SUPABASE_CONFIG.ANON_KEY, {
-                    auth: { persistSession: false, autoRefreshToken: false }
+                    auth: { persistSession: false, autoRefreshToken: false },
+                    realtime: { params: { eventsPerSecond: 20 } }
                 });
                 patchSupabaseRealtimeForCanvas();
                 isCloudReady = true;
@@ -981,15 +966,19 @@
                         .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, payload => {
                             handleRealtimeConfigEvent(payload);
                         })
-                        .subscribe();
+                        .subscribe(status => {
+                            if (status === 'SUBSCRIBED') {
+                                setAdminSyncStatus('ok', 'Realtime Aktif');
+                            }
+                        });
                 } catch (_) {}
             }
 
             if (pollTimer) clearInterval(pollTimer);
-            const intervalMs = isCanvasSandboxEnv() ? 15000 : 12000;
+            const intervalMs = isCanvasSandboxEnv() ? 3000 : 4000;
             pollTimer = setInterval(() => {
                 if (!document.hidden) {
-                    fetchCloudSnapshot({ force: false, silent: true });
+                    fetchCloudSnapshot({ force: true, silent: true });
                 }
             }, intervalMs);
         }
@@ -1001,7 +990,7 @@
                 const deletedId = Number(payload.old.id);
                 newsList = newsList.filter(item => Number(item.id) !== deletedId);
                 saveLocalCache();
-                renderPortal(false);
+                renderPortal(true);
                 if (isAdminAuthenticated) renderAdminManageList();
                 return;
             }
@@ -1010,19 +999,28 @@
                 const idx = newsList.findIndex(item => Number(item.id) === mapped.id);
                 if (idx >= 0) {
                     const mergedContent = pickRicherContent(mapped.content, newsList[idx].content);
-                    newsList[idx] = { ...newsList[idx], ...mapped, content: mergedContent };
+                    const bestImg = !isPlaceholderCover(mapped.image)
+                        ? mapped.image
+                        : (!isPlaceholderCover(newsList[idx].image) ? newsList[idx].image : mapped.image);
+                    newsList[idx] = {
+                        ...newsList[idx],
+                        ...mapped,
+                        image: bestImg,
+                        content: mergedContent,
+                        updatedAt: Date.now()
+                    };
                 } else {
-                    newsList.unshift(mapped);
+                    newsList.unshift({ ...mapped, updatedAt: Date.now() });
                 }
                 newsList.sort((a, b) => Number(b.id) - Number(a.id));
                 saveLocalCache();
-                renderPortal(false);
+                renderPortal(true);
                 if (currentArticleId === mapped.id) {
                     renderArticleDetail(newsList.find(n => Number(n.id) === mapped.id) || mapped);
                 }
                 if (isAdminAuthenticated) {
                     renderAdminManageList();
-                    showAdminToast('Data berita diperbarui dari server', 'ok');
+                    showAdminToast('Data berita tersinkronisasi', 'ok');
                 }
             }
         }
@@ -1087,7 +1085,7 @@
         async function fetchCloudSnapshot({ force = false, silent = true } = {}) {
             if (!isCloudReady || !supabaseClient) return;
             const now = Date.now();
-            if (!force && (isFetchingSnapshot || now - lastSnapshotFetchAt < 1200)) return;
+            if (!force && (isFetchingSnapshot || now - lastSnapshotFetchAt < 600)) return;
             isFetchingSnapshot = true;
             lastSnapshotFetchAt = now;
 
@@ -1882,7 +1880,6 @@
                 return { ok: true, error: null };
             }
 
-            // Fallback jika skema tabel belum punya kolom tertentu (mis. location atau date_label)
             const fallbackRow = {
                 id: fullRow.id,
                 title: fullRow.title,
@@ -1921,25 +1918,6 @@
                             setAdminSyncStatus('err', 'Gagal Simpan');
                             showAdminToast(`Gagal publish ke cloud: ${errMsg}`, 'err');
                         } else {
-                            const verified = await fetchSingleArticleById(targetId);
-                            if (verified) {
-                                const idx = newsList.findIndex(n => Number(n.id) === targetId);
-                                if (idx >= 0) {
-                                    newsList[idx] = {
-                                        ...newsList[idx],
-                                        ...verified,
-                                        image: !isPlaceholderCover(latestObj.image) ? latestObj.image : verified.image,
-                                        content: pickRicherContent(latestObj.content, verified.content),
-                                        updatedAt: Date.now()
-                                    };
-                                    saveLocalCache();
-                                    renderPortal(true);
-                                    renderAdminManageList();
-                                    if (currentArticleId === targetId) {
-                                        renderArticleDetail(newsList[idx]);
-                                    }
-                                }
-                            }
                             setAdminSyncStatus('ok', 'Tersinkron');
                         }
                     }
@@ -2314,6 +2292,16 @@
             document.getElementById('resetDemoDataBtn').addEventListener('click', resetDemoData);
 
             window.addEventListener('hashchange', applyHashNavigation);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && isCloudReady) {
+                    fetchCloudSnapshot({ force: true, silent: true });
+                }
+            });
+            window.addEventListener('focus', () => {
+                if (isCloudReady) {
+                    fetchCloudSnapshot({ force: true, silent: true });
+                }
+            });
         }
 
         window.addEventListener('DOMContentLoaded', () => {
@@ -2337,6 +2325,5 @@
             initSupabase();
         });
     </script>
-    </div>
 </body>
 </html>

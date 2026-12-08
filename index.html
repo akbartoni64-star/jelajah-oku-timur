@@ -615,6 +615,8 @@
         let lastHeroRenderSignature = '';
         let isFetchingSnapshot = false;
         let lastSnapshotFetchAt = 0;
+        let cloudSyncQueue = Promise.resolve();
+        const pendingCloudArticles = new Map();
 
         let supabaseClient = null;
         let isCloudReady = false;
@@ -854,9 +856,8 @@
             if (!row) return null;
             const title = row.title || 'Berita OKU Timur';
             const category = row.category || 'Budaya';
-            const img = row.image && String(row.image).trim()
-                ? String(row.image).trim()
-                : createDefaultCoverDataUrl(title, category);
+            const rawImg = row.image != null ? String(row.image).trim() : '';
+            const img = rawImg ? rawImg : createDefaultCoverDataUrl(title, category);
             const rawContent = row.content ?? row.body ?? row.article_content ?? row.text ?? '';
             return {
                 id: Number(row.id),
@@ -867,8 +868,31 @@
                 views: Number(row.views || 0),
                 summary: row.summary || '',
                 image: img,
-                content: sanitizeBodyHtml(rawContent)
+                content: sanitizeBodyHtml(rawContent),
+                updatedAt: Number(row.updated_at_ms || Date.parse(row.updated_at || row.created_at || '') || row.id || 0)
             };
+        }
+
+        function mapArticleToRow(article) {
+            const safeContent = sanitizeBodyHtml(article.content);
+            const isDefaultPlaceholder = !article.image || String(article.image).startsWith('data:image/svg+xml');
+            return {
+                id: Number(article.id),
+                title: String(article.title || '').trim(),
+                category: String(article.category || 'Budaya').trim(),
+                date_label: String(article.dateLabel || '').trim(),
+                location: String(article.location || 'OKU Timur').trim(),
+                views: Number(article.views || 0),
+                summary: String(article.summary || '').trim(),
+                image: isDefaultPlaceholder ? '' : String(article.image || '').trim(),
+                content: safeContent
+            };
+        }
+
+        function isPlaceholderCover(imgSrc) {
+            if (!imgSrc) return true;
+            const s = String(imgSrc).trim();
+            return !s || s.startsWith('data:image/svg+xml') || s.includes('Jelajah OKU Timur');
         }
 
         function mapArticleToRow(article) {
@@ -1063,44 +1087,80 @@
         async function fetchCloudSnapshot({ force = false, silent = true } = {}) {
             if (!isCloudReady || !supabaseClient) return;
             const now = Date.now();
-            if (!force && (isFetchingSnapshot || now - lastSnapshotFetchAt < 4000)) return;
+            if (!force && (isFetchingSnapshot || now - lastSnapshotFetchAt < 1200)) return;
             isFetchingSnapshot = true;
             lastSnapshotFetchAt = now;
 
             try {
                 const [newsRes, commentsRes, cfgRes] = await Promise.all([
-                    supabaseClient.from('news').select('*').order('id', { ascending: false }).limit(60),
-                    supabaseClient.from('comments').select('*').order('id', { ascending: false }).limit(120),
+                    supabaseClient.from('news').select('*').order('id', { ascending: false }).limit(500),
+                    supabaseClient.from('comments').select('*').order('id', { ascending: false }).limit(500),
                     supabaseClient.from('portal_config').select('*').eq('id', 'main').maybeSingle()
                 ]);
 
-                if (!newsRes.error && Array.isArray(newsRes.data) && newsRes.data.length > 0) {
-                    const existingMap = new Map(newsList.map(i => [Number(i.id), i]));
-                    const cloudMapped = newsRes.data.map(row => {
+                const mergedById = new Map();
+
+                if (!newsRes.error && Array.isArray(newsRes.data)) {
+                    newsRes.data.forEach(row => {
                         const mapped = mapRowToArticle(row);
-                        const prev = existingMap.get(Number(mapped.id));
-                        if (prev) {
-                            return {
-                                ...prev,
-                                ...mapped,
-                                content: pickRicherContent(mapped.content, prev.content)
-                            };
+                        if (mapped && Number.isFinite(mapped.id)) {
+                            mergedById.set(Number(mapped.id), mapped);
                         }
-                        return mapped;
                     });
-                    const cloudIds = new Set(cloudMapped.map(i => Number(i.id)));
-                    const localOnly = newsList.filter(i => !cloudIds.has(Number(i.id)) && Number(i.id) > 1700000000000);
-                    newsList = [...localOnly, ...cloudMapped].sort((a, b) => Number(b.id) - Number(a.id));
+                }
+
+                newsList.forEach(prev => {
+                    if (!prev || !Number.isFinite(Number(prev.id))) return;
+                    const idNum = Number(prev.id);
+                    const existing = mergedById.get(idNum);
+                    if (existing) {
+                        const prevIsNewer = Number(prev.updatedAt || 0) > Number(existing.updatedAt || 0) + 1500;
+                        const bestImage = !isPlaceholderCover(existing.image)
+                            ? existing.image
+                            : (!isPlaceholderCover(prev.image) ? prev.image : existing.image);
+                        mergedById.set(idNum, {
+                            ...existing,
+                            title: prevIsNewer && prev.title ? prev.title : (existing.title || prev.title),
+                            category: prevIsNewer && prev.category ? prev.category : (existing.category || prev.category),
+                            dateLabel: prevIsNewer && prev.dateLabel ? prev.dateLabel : (existing.dateLabel || prev.dateLabel),
+                            location: prevIsNewer && prev.location ? prev.location : (existing.location || prev.location),
+                            summary: prevIsNewer && prev.summary ? prev.summary : (existing.summary || prev.summary),
+                            views: Math.max(Number(existing.views || 0), Number(prev.views || 0)),
+                            image: bestImage,
+                            content: pickRicherContent(existing.content, prev.content),
+                            updatedAt: Math.max(Number(existing.updatedAt || 0), Number(prev.updatedAt || 0))
+                        });
+                    } else if (!newsRes.error) {
+                        // Pertahankan artikel lokal jika belum sempat terkirim atau baru saja dibuat
+                        mergedById.set(idNum, prev);
+                    }
+                });
+
+                const combinedNews = Array.from(mergedById.values()).sort((a, b) => Number(b.id) - Number(a.id));
+                if (combinedNews.length > 0) {
+                    newsList = combinedNews;
                 }
 
                 if (!commentsRes.error && Array.isArray(commentsRes.data)) {
-                    commentsList = commentsRes.data.map(r => ({
-                        id: Number(r.id),
-                        articleId: Number(r.article_id),
-                        author: r.author || 'Pembaca',
-                        body: r.body || '',
-                        timeLabel: r.time_label || formatShortDate(r.created_at)
-                    }));
+                    const commentMap = new Map();
+                    commentsList.forEach(c => {
+                        if (c && Number.isFinite(Number(c.id))) {
+                            commentMap.set(Number(c.id), c);
+                        }
+                    });
+                    commentsRes.data.forEach(r => {
+                        const item = {
+                            id: Number(r.id),
+                            articleId: Number(r.article_id),
+                            author: r.author || 'Pembaca',
+                            body: r.body || '',
+                            timeLabel: r.time_label || formatShortDate(r.created_at)
+                        };
+                        if (Number.isFinite(item.id)) {
+                            commentMap.set(item.id, item);
+                        }
+                    });
+                    commentsList = Array.from(commentMap.values()).sort((a, b) => Number(b.id) - Number(a.id));
                 }
 
                 if (!cfgRes.error && cfgRes.data) {
@@ -1743,58 +1803,159 @@
             setImagePreviewState('', 'Siap dikompres otomatis saat dipilih');
         }
 
-        function startEditArticle(articleId) {
-            const art = newsList.find(n => Number(n.id) === Number(articleId));
-            if (!art) return;
+        function startEditArticle(id) {
+            const target = newsList.find(n => Number(n.id) === Number(id));
+            if (!target) return;
 
-            switchAdminTab('editor');
-            document.getElementById('editArticleId').value = String(art.id);
-            document.getElementById('newsTitleInput').value = art.title || '';
-            document.getElementById('newsCategoryInput').value = art.category || 'Budaya';
-            document.getElementById('newsLocationInput').value = art.location || 'Martapura, OKU Timur';
-            document.getElementById('newsSummaryInput').value = art.summary || '';
-            const safeBody = sanitizeBodyHtml(art.content);
-            document.getElementById('newsContentEditor').innerHTML = safeBody;
+            document.getElementById('editArticleId').value = String(target.id);
+            document.getElementById('newsTitleInput').value = target.title || '';
+            document.getElementById('newsCategoryInput').value = target.category || 'Budaya';
+            document.getElementById('newsLocationInput').value = target.location || 'OKU Timur';
+            document.getElementById('newsSummaryInput').value = target.summary || '';
+            document.getElementById('newsContentEditor').innerHTML = sanitizeBodyHtml(target.content || '');
             document.getElementById('adminImageInput').value = '';
             document.getElementById('saveNewsSubmitBtn').textContent = 'Simpan Perubahan';
 
-            const parsedDate = new Date(art.dateLabel);
-            if (!Number.isNaN(parsedDate.getTime())) {
-                const yyyy = parsedDate.getFullYear();
-                const mm = String(parsedDate.getMonth() + 1).padStart(2, '0');
-                const dd = String(parsedDate.getDate()).padStart(2, '0');
-                document.getElementById('newsDateInput').value = `${yyyy}-${mm}-${dd}`;
-            } else {
-                setDefaultDate();
-            }
+            const existingImg = target.image || createDefaultCoverDataUrl(target.title, target.category);
+            setImagePreviewState(existingImg, 'Foto artikel saat ini (pilih file baru untuk mengganti & kompres)');
 
-            setImagePreviewState(art.image || '', 'Foto artikel saat ini siap digunakan atau diganti');
+            switchAdminTab('editor');
+        }
 
-            if (isCloudReady && supabaseClient) {
-                fetchSingleArticleById(art.id).then(fresh => {
-                    if (fresh && String(document.getElementById('editArticleId').value) === String(fresh.id)) {
-                        const freshHtml = sanitizeBodyHtml(fresh.content);
-                        const editorEl = document.getElementById('newsContentEditor');
-                        if (editorEl && htmlToEditableText(freshHtml).length >= htmlToEditableText(editorEl.innerHTML).length) {
-                            editorEl.innerHTML = freshHtml;
-                        }
+        function setupRealtimeAndPolling() {
+            if (!isCloudReady || !supabaseClient) return;
+
+            if (!isCanvasSandboxEnv()) {
+                try {
+                    if (realtimeChannel) {
+                        supabaseClient.removeChannel(realtimeChannel);
                     }
-                });
+                    realtimeChannel = supabaseClient
+                        .channel('jot-realtime-channel')
+                        .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, payload => {
+                            handleRealtimeNewsEvent(payload);
+                        })
+                        .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, payload => {
+                            handleRealtimeCommentEvent(payload);
+                        })
+                        .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, payload => {
+                            handleRealtimeConfigEvent(payload);
+                        })
+                        .subscribe();
+                } catch (_) {}
             }
+
+            if (pollTimer) clearInterval(pollTimer);
+            const intervalMs = 3500;
+            pollTimer = setInterval(() => {
+                if (!document.hidden) {
+                    fetchCloudSnapshot({ force: true, silent: true });
+                }
+            }, intervalMs);
+        }
+
+        function handleRealtimeNewsEvent(payload) {
+            switchAdminTab('editor');
         }
 
         function tidyEditorText() {
-            const editor = document.getElementById('newsContentEditor');
-            if (!editor) return;
-            const plain = htmlToEditableText(editor.innerHTML);
+            const editorEl = document.getElementById('newsContentEditor');
+            if (!editorEl) return;
+            const plain = htmlToEditableText(editorEl.innerHTML);
             if (!plain) return;
             const paragraphs = plain
-                .split(/\n{2,}/)
-                .map(p => p.trim())
+                .split(/\n+/)
+                .map(line => line.trim())
                 .filter(Boolean)
-                .map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
-                .join('');
-            editor.innerHTML = paragraphs;
+                .map(line => `<p>${escapeHtml(line)}</p>`);
+            editorEl.innerHTML = paragraphs.join('');
+            showAdminToast('Paragraf artikel dirapikan', 'ok');
+        }
+
+        async function upsertNewsToCloud(articleObj) {
+            if (!isCloudReady || !supabaseClient) {
+                return { ok: false, error: new Error('Supabase belum siap') };
+            }
+            const fullRow = mapArticleToRow(articleObj);
+            const primary = await supabaseClient.from('news').upsert(fullRow, { onConflict: 'id' });
+            if (!primary.error) {
+                return { ok: true, error: null };
+            }
+
+            // Fallback jika skema tabel belum punya kolom tertentu (mis. location atau date_label)
+            const fallbackRow = {
+                id: fullRow.id,
+                title: fullRow.title,
+                category: fullRow.category,
+                summary: fullRow.summary,
+                image: fullRow.image,
+                content: fullRow.content,
+                views: fullRow.views
+            };
+            const secondary = await supabaseClient.from('news').upsert(fallbackRow, { onConflict: 'id' });
+            if (!secondary.error) {
+                return { ok: true, error: null };
+            }
+            return { ok: false, error: secondary.error || primary.error };
+        }
+
+        function enqueueNewsCloudSync(articleObj) {
+            if (!articleObj || !Number.isFinite(Number(articleObj.id))) {
+                return Promise.resolve({ ok: false, error: new Error('ID artikel tidak valid') });
+            }
+            const idNum = Number(articleObj.id);
+            pendingCloudArticles.set(idNum, { ...articleObj, id: idNum });
+
+            cloudSyncQueue = cloudSyncQueue.then(async () => {
+                while (pendingCloudArticles.size > 0) {
+                    const entries = Array.from(pendingCloudArticles.entries());
+                    pendingCloudArticles.clear();
+
+                    for (const [targetId, payloadObj] of entries) {
+                        const latestObj = pendingCloudArticles.get(targetId) || payloadObj;
+                        pendingCloudArticles.delete(targetId);
+
+                        const res = await upsertNewsToCloud(latestObj);
+                        if (!res.ok) {
+                            const errMsg = (res.error && res.error.message) || 'Gagal menyimpan';
+                            setAdminSyncStatus('err', 'Gagal Simpan');
+                            showAdminToast(`Gagal publish ke cloud: ${errMsg}`, 'err');
+                        } else {
+                            const verified = await fetchSingleArticleById(targetId);
+                            if (verified) {
+                                const idx = newsList.findIndex(n => Number(n.id) === targetId);
+                                if (idx >= 0) {
+                                    newsList[idx] = {
+                                        ...newsList[idx],
+                                        ...verified,
+                                        image: !isPlaceholderCover(latestObj.image) ? latestObj.image : verified.image,
+                                        content: pickRicherContent(latestObj.content, verified.content),
+                                        updatedAt: Date.now()
+                                    };
+                                    saveLocalCache();
+                                    renderPortal(true);
+                                    renderAdminManageList();
+                                    if (currentArticleId === targetId) {
+                                        renderArticleDetail(newsList[idx]);
+                                    }
+                                }
+                            }
+                            setAdminSyncStatus('ok', 'Tersinkron');
+                        }
+                    }
+                }
+            }).catch(() => {});
+
+            return cloudSyncQueue;
+        }
+
+        async function flushAllLocalNewsToCloud() {
+            if (!isCloudReady || !supabaseClient || !Array.isArray(newsList) || !newsList.length) return;
+            const rows = newsList.map(item => mapArticleToRow(item));
+            const { error } = await supabaseClient.from('news').upsert(rows, { onConflict: 'id' });
+            if (!error) {
+                setAdminSyncStatus('ok', 'Tersinkron');
+            }
         }
 
         async function handleNewsFormSubmit(e) {
@@ -1802,7 +1963,7 @@
             const submitBtn = document.getElementById('saveNewsSubmitBtn');
             const editIdVal = document.getElementById('editArticleId').value;
             const isEdit = Boolean(editIdVal);
-            const id = isEdit ? Number(editIdVal) : Date.now();
+            const id = isEdit ? Number(editIdVal) : (Date.now() + Math.floor(Math.random() * 900 + 100));
 
             const title = document.getElementById('newsTitleInput').value.trim();
             const category = document.getElementById('newsCategoryInput').value;
@@ -1830,7 +1991,8 @@
                 views: existing ? Number(existing.views || 0) : 0,
                 summary,
                 image: finalImage,
-                content: contentHtml
+                content: contentHtml,
+                updatedAt: Date.now()
             };
 
             if (isEdit) {
@@ -1853,30 +2015,8 @@
             if (submitBtn) submitBtn.disabled = true;
             try {
                 if (isCloudReady && supabaseClient) {
-                    const row = mapArticleToRow(articleObj);
-                    const { error } = await supabaseClient.from('news').upsert(row, { onConflict: 'id' });
-                    if (error) {
-                        setAdminSyncStatus('err', 'Gagal Simpan');
-                        showAdminToast(`Tersimpan lokal, gagal cloud: ${error.message}`, 'err');
-                    } else {
-                        const verified = await fetchSingleArticleById(id);
-                        if (verified) {
-                            const idx = newsList.findIndex(n => Number(n.id) === id);
-                            if (idx >= 0) {
-                                newsList[idx] = {
-                                    ...newsList[idx],
-                                    ...verified,
-                                    content: pickRicherContent(verified.content, articleObj.content)
-                                };
-                                saveLocalCache();
-                                if (currentArticleId === id) {
-                                    renderArticleDetail(newsList[idx]);
-                                }
-                            }
-                        }
-                        setAdminSyncStatus('ok', 'Tersinkron');
-                        showAdminToast(isEdit ? 'Perubahan berita berhasil disimpan' : 'Berita berhasil dipublikasikan', 'ok');
-                    }
+                    await enqueueNewsCloudSync(articleObj);
+                    showAdminToast(isEdit ? 'Perubahan berita berhasil dipublish' : 'Berita baru berhasil dipublish', 'ok');
                 } else {
                     showAdminToast('Tersimpan di penyimpanan lokal', 'ok');
                 }
@@ -2197,5 +2337,6 @@
             initSupabase();
         });
     </script>
+    </div>
 </body>
 </html>

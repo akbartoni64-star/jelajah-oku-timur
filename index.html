@@ -250,15 +250,14 @@
             <p class="font-semibold text-slate-700 dark:text-slate-300">
                 Jelajah OKU Timur — Portal Informasi & Berita Daerah
             </p>
-                    <div class="mt-2.5 flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 hidden" id="adminImagePreviewWrap">
-                        <img id="adminImagePreview" src="" alt="Pratinjau Gambar" class="w-20 h-14 rounded-lg object-cover bg-slate-200 dark:bg-slate-700 shrink-0">
-                        <div class="min-w-0 flex-1">
-                            <p id="adminImageSizeInfo" class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">Gambar siap ditampilkan</p>
-                            <p class="text-[10px] text-slate-400 truncate">Tersimpan ringan agar langsung muncul di semua perangkat</p>
-                        </div>
-                    </div>
-                </div>
+            <p>© 2026 Jelajah OKU Timur • Bumi Sebiduk Sehaluan</p>
+        </div>
+    </footer>
 
+    <!-- Admin Modal -->
+    <div id="adminModal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto flex items-start sm:items-center justify-center">
+        <div class="w-full max-w-2xl bg-white dark:bg-[#0e1629] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-7 my-4">
+            <div class="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-100 dark:border-slate-800">
                 <div>
                     <span class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">Mode Redaksi</span>
                     <h2 class="font-display font-extrabold text-lg text-slate-900 dark:text-white">Panel Admin Jelajah OKU Timur</h2>
@@ -368,9 +367,6 @@
                             </div>
                         </div>
                     </div>
-                        <input id="adminImageInput" type="text" placeholder="https://... (kosongkan untuk gambar bawaan)"
-                            class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm">
-                    </div>
 
                     <div>
                         <div class="flex items-center justify-between mb-1">
@@ -379,7 +375,7 @@
                                 Rapikan Paragraf
                             </button>
                         </div>
-                        <textarea id="adminBodyInput" rows="6" required placeholder="Tulis isi berita lengkap di sini..."
+                        <textarea id="adminBodyInput" rows="8" required placeholder="Tulis isi berita lengkap di sini..."
                             class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"></textarea>
                     </div>
 
@@ -593,7 +589,7 @@
             const hasTags = /<\/?[a-z][\s\S]*>/i.test(raw);
             if (!hasTags) {
                 return raw
-                    .split(/\n{2,}|\r?\n/)
+                    .split(/\r?\n/)
                     .map(line => line.trim())
                     .filter(Boolean)
                     .map(line => `<p>${escapeHtml(line)}</p>`)
@@ -615,8 +611,13 @@
         function htmlToEditableText(htmlOrText) {
             const raw = String(htmlOrText ?? '');
             if (!raw) return '';
+            if (!/<\/?[a-z][\s\S]*>/i.test(raw)) {
+                return raw.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+            }
             const tmp = document.createElement('div');
-            tmp.innerHTML = raw.replace(/<\/(p|h2|h3|div|li|br)\s*>/gi, '\n\n');
+            tmp.innerHTML = raw
+                .replace(/<br\s*\/?>/gi, '\n')
+                .replace(/<\/(p|h1|h2|h3|h4|div|li|blockquote)\s*>/gi, '\n\n');
             return (tmp.textContent || tmp.innerText || '')
                 .replace(/\n{3,}/g, '\n\n')
                 .trim();
@@ -1840,6 +1841,21 @@
                     if (error) {
                         showToast(`Error simpan Supabase: ${error.message}`, true);
                         return;
+                    }
+                    const { data: verifiedRow } = await supabaseClient
+                        .from('news')
+                        .select('*')
+                        .eq('id', Number(targetArticle.id))
+                        .maybeSingle();
+                    if (verifiedRow) {
+                        const verifiedArt = mapRowToArticle(verifiedRow);
+                        const vIdx = newsList.findIndex(n => Number(n.id) === Number(verifiedArt.id));
+                        if (vIdx !== -1) newsList[vIdx] = mergeArticlePreserveImage(newsList[vIdx], verifiedArt);
+                        saveState();
+                        renderPortal(true);
+                        if (Number(currentArticleId) === Number(verifiedArt.id)) {
+                            openArticle(verifiedArt.id, { skipViewIncrement: true, preserveScroll: true });
+                        }
                     }
                 }
 

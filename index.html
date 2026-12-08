@@ -9,7 +9,7 @@
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- Pustaka Mammoth untuk mengekstrak teks & paragraf dari file .docx -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script>
-    <!-- Supabase JS SDK v2 via CDN untuk sinkronisasi database & Realtime -->
+    <!-- Supabase JS SDK v2 via CDN untuk sinkronisasi database, storage & Realtime -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script>
         tailwind.config = {
@@ -97,6 +97,12 @@
                     <span id="cloudStatusDot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
                     <span id="cloudStatusText">Siap</span>
                 </span>
+
+                <button type="button" onclick="openPortalPreview()" aria-label="Tampilkan Pratinjau"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition">
+                    <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                    <span class="hidden sm:inline">Pratinjau</span>
+                </button>
 
                 <button type="button" onclick="toggleDarkMode()" aria-label="Ganti Tema"
                     class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-amber-300 transition">
@@ -386,13 +392,19 @@
                         </button>
                     </div>
 
-                    <div class="pt-2 flex justify-end gap-2">
-                        <button type="button" onclick="closeAdminModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
-                            Batal
+                    <div class="pt-2 flex flex-wrap justify-between items-center gap-2">
+                        <button type="button" onclick="openPortalPreview(true)" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-blue-700 dark:text-sky-300 text-xs font-bold">
+                            <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                            <span>Pratinjau Artikel</span>
                         </button>
-                        <button id="adminSubmitBtn" type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
-                            Publikasikan Berita
-                        </button>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="closeAdminModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                Batal
+                            </button>
+                            <button id="adminSubmitBtn" type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">
+                                Publikasikan Berita
+                            </button>
+                        </div>
                     </div>
                 </form>
 
@@ -427,11 +439,33 @@
         </div>
     </div>
 
+    <!-- MODAL PRATINJAU PORTAL / ARTIKEL -->
+    <div id="previewModal" class="hidden fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+        <div class="bg-white dark:bg-[#0e1629] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-4xl w-full p-5 sm:p-7 shadow-2xl my-auto max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between gap-3 pb-3 mb-5 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                    <span id="previewBadgeLabel" class="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">
+                        Pratinjau Portal
+                    </span>
+                    <h2 id="previewModalHeading" class="font-display font-extrabold text-lg sm:text-xl text-slate-900 dark:text-white">
+                        Pratinjau Jelajah OKU Timur
+                    </h2>
+                </div>
+                <button type="button" onclick="closePortalPreview()" aria-label="Tutup Pratinjau"
+                    class="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div id="previewModalContent" class="space-y-5"></div>
+        </div>
+    </div>
+
     <script>
         // Isi URL & ANON_KEY dari Supabase Project Settings -> API agar aktif mode Realtime lintas perangkat
         const SUPABASE_CONFIG = {
             URL: 'https://uvqqigagbcdjiuykweza.supabase.co',
-            ANON_KEY: 'sb_publishable_W8WXKp0pPR1IE03aLxApAg_AAyDsImq'
+            ANON_KEY: 'sb_publishable_W8WXKp0pPR1IE03aLxApAg_AAyDsImq',
+            STORAGE_BUCKET: 'article-images'
         };
 
         const STORAGE_KEYS = {
@@ -558,11 +592,98 @@
         let isSyncingFromUrl = false;
         let supabaseClient = null;
         let realtimeChannel = null;
+        let isFetchingSnapshot = false;
+        let pollingTimer = null;
+        const viewedInSession = new Set();
 
         let portalConfig = {
             heroTitle: 'Jelajah OKU Timur',
             heroSubtitle: 'Berita Terkini, Informasi Terpercaya, dan Pesona Negeri di OKU Timur'
         };
+
+        function isWebSocketRestrictedEnv() {
+            try {
+                const loc = window.location || {};
+                const host = String(loc.hostname || '').toLowerCase();
+                const proto = String(loc.protocol || '').toLowerCase();
+                if (proto === 'blob:' || proto === 'file:' || proto === 'about:') return true;
+                if (host.includes('scf.usercontent.goog') || host.includes('usercontent.goog')) return true;
+                if (window.self !== window.top && host.includes('googleusercontent')) return true;
+                return false;
+            } catch (e) {
+                return true;
+            }
+        }
+
+        function patchWebSocketForSandboxIfNeeded() {
+            if (!isWebSocketRestrictedEnv() || typeof window.WebSocket !== 'function') return;
+            if (window.WebSocket.__jelajahSandboxPatched) return;
+
+            const NativeWebSocket = window.WebSocket;
+            function SandboxedWebSocket(url, protocols) {
+                const targetUrl = String(url || '');
+                if (targetUrl.includes('/realtime/v1/websocket')) {
+                    const noopSocket = {
+                        url: targetUrl,
+                        readyState: 3, // CLOSED
+                        CONNECTING: 0,
+                        OPEN: 1,
+                        CLOSING: 2,
+                        CLOSED: 3,
+                        bufferedAmount: 0,
+                        extensions: '',
+                        protocol: '',
+                        binaryType: 'blob',
+                        onopen: null,
+                        onmessage: null,
+                        onerror: null,
+                        onclose: null,
+                        addEventListener() {},
+                        removeEventListener() {},
+                        dispatchEvent() { return false; },
+                        send() {},
+                        close() {}
+                    };
+                    setTimeout(() => {
+                        try {
+                            if (typeof noopSocket.onclose === 'function') {
+                                noopSocket.onclose({ code: 1006, reason: 'WebSocket disabled in preview sandbox', wasClean: false });
+                            }
+                        } catch (e) {}
+                    }, 0);
+                    return noopSocket;
+                }
+                return protocols !== undefined ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
+            }
+
+            SandboxedWebSocket.prototype = NativeWebSocket.prototype;
+            SandboxedWebSocket.CONNECTING = NativeWebSocket.CONNECTING;
+            SandboxedWebSocket.OPEN = NativeWebSocket.OPEN;
+            SandboxedWebSocket.CLOSING = NativeWebSocket.CLOSING;
+            SandboxedWebSocket.CLOSED = NativeWebSocket.CLOSED;
+            SandboxedWebSocket.__jelajahSandboxPatched = true;
+
+            try {
+                window.WebSocket = SandboxedWebSocket;
+            } catch (e) {}
+        }
+
+        function startCloudPollingFallback(intervalMs = 8000) {
+            if (pollingTimer || !isSupabaseReady() || !supabaseClient) return;
+            pollingTimer = setInterval(() => {
+                if (!document.hidden && navigator.onLine !== false) {
+                    fetchCloudSnapshot(false);
+                }
+            }, intervalMs);
+        }
+
+        function generateUniqueId() {
+            return Date.now() * 1000 + Math.floor(Math.random() * 1000);
+        }
+
+        function sortNewsDesc() {
+            newsList.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+        }
 
         function isSupabaseReady() {
             return Boolean(
@@ -618,7 +739,11 @@
                 const { error } = await supabaseClient
                     .from('news')
                     .upsert(mapArticleToRow(art), { onConflict: 'id' });
-                if (error) setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                if (error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                } else {
+                    setCloudBadge('live', 'Realtime');
+                }
             } catch (e) {
                 setCloudBadge('warn', 'Sinkronisasi Tertunda');
             }
@@ -627,7 +752,10 @@
         async function deleteArticleFromCloud(id) {
             if (!isSupabaseReady() || !supabaseClient) return;
             try {
-                await supabaseClient.from('news').delete().eq('id', Number(id));
+                const { error } = await supabaseClient.from('news').delete().eq('id', Number(id));
+                if (error) {
+                    setCloudBadge('warn', 'Sinkronisasi Tertunda');
+                }
             } catch (e) {}
         }
 
@@ -635,7 +763,7 @@
             if (!isSupabaseReady() || !supabaseClient) return;
             try {
                 await supabaseClient.from('comments').insert({
-                    id: Number(commentObj.id || Date.now()),
+                    id: Number(commentObj.id || generateUniqueId()),
                     article_id: Number(articleId),
                     author: commentObj.author,
                     body: commentObj.text,
@@ -657,8 +785,85 @@
             } catch (e) {}
         }
 
+        function refreshActiveViewsAndLists() {
+            saveState();
+            sortNewsDesc();
+            renderPortal();
+            renderHeroSlides();
+            if (currentArticleId) {
+                const activeArt = newsList.find(n => Number(n.id) === Number(currentArticleId));
+                if (activeArt) {
+                    document.getElementById('readerViews').textContent = `${Number(activeArt.views || 0)} kali dibaca`;
+                    document.getElementById('readerTitle').textContent = activeArt.title || '';
+                    document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(activeArt.content || activeArt.summary || '');
+                    renderReaderComments(currentArticleId);
+                }
+            }
+            if (!document.getElementById('adminManageList').classList.contains('hidden')) {
+                renderAdminManageList();
+            }
+        }
+
+        function applyRealtimeNewsPayload(payload) {
+            if (!payload || !payload.eventType) return;
+            if (payload.eventType === 'DELETE' && payload.old) {
+                const delId = Number(payload.old.id);
+                newsList = newsList.filter(item => Number(item.id) !== delId);
+                refreshActiveViewsAndLists();
+                return;
+            }
+            if (payload.new) {
+                const incoming = mapRowToArticle(payload.new);
+                const idx = newsList.findIndex(item => Number(item.id) === incoming.id);
+                if (idx !== -1) {
+                    newsList[idx] = { ...newsList[idx], ...incoming };
+                } else {
+                    newsList.unshift(incoming);
+                }
+                refreshActiveViewsAndLists();
+            }
+        }
+
+        function applyRealtimeCommentPayload(payload) {
+            if (!payload || !payload.eventType) return;
+            if (payload.eventType === 'INSERT' && payload.new) {
+                const artId = Number(payload.new.article_id);
+                const cid = Number(payload.new.id);
+                if (!Array.isArray(commentsMap[artId])) commentsMap[artId] = [];
+                if (!commentsMap[artId].some(c => Number(c.id) === cid)) {
+                    commentsMap[artId].unshift({
+                        id: cid,
+                        author: payload.new.author || '',
+                        text: payload.new.body || '',
+                        time: payload.new.time_label || ''
+                    });
+                }
+                refreshActiveViewsAndLists();
+            } else if (payload.eventType === 'DELETE' && payload.old) {
+                const artId = Number(payload.old.article_id);
+                const cid = Number(payload.old.id);
+                if (Array.isArray(commentsMap[artId])) {
+                    commentsMap[artId] = commentsMap[artId].filter(c => Number(c.id) !== cid);
+                }
+                refreshActiveViewsAndLists();
+            }
+        }
+
+        function applyRealtimeConfigPayload(payload) {
+            if (!payload || !payload.new) return;
+            portalConfig = {
+                heroTitle: payload.new.hero_title || portalConfig.heroTitle,
+                heroSubtitle: payload.new.hero_subtitle || portalConfig.heroSubtitle
+            };
+            if (payload.new.admin_pass) {
+                adminPass = String(payload.new.admin_pass);
+            }
+            refreshActiveViewsAndLists();
+        }
+
         async function fetchCloudSnapshot(seedIfEmpty = false) {
-            if (!isSupabaseReady() || !supabaseClient) return;
+            if (!isSupabaseReady() || !supabaseClient || isFetchingSnapshot) return;
+            isFetchingSnapshot = true;
             try {
                 const [newsRes, commentsRes, configRes] = await Promise.all([
                     supabaseClient.from('news').select('*').order('id', { ascending: false }),
@@ -700,21 +905,13 @@
                     }
                 }
 
-                saveState();
-                renderPortal();
-                renderHeroSlides();
-                if (currentArticleId) {
-                    const activeArt = newsList.find(n => Number(n.id) === Number(currentArticleId));
-                    if (activeArt) {
-                        document.getElementById('readerViews').textContent = `${activeArt.views} kali dibaca`;
-                        renderReaderComments(currentArticleId);
-                    }
-                }
-                if (!document.getElementById('adminManageList').classList.contains('hidden')) {
-                    renderAdminManageList();
-                }
+                refreshActiveViewsAndLists();
+                applyUrlLocation();
+                setCloudBadge('live', 'Realtime');
             } catch (e) {
                 setCloudBadge('warn', 'Mode Lokal');
+            } finally {
+                isFetchingSnapshot = false;
             }
         }
 
@@ -724,27 +921,37 @@
                 return;
             }
 
+            patchWebSocketForSandboxIfNeeded();
             supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.URL, SUPABASE_CONFIG.ANON_KEY);
             setCloudBadge('live', 'Realtime');
 
             fetchCloudSnapshot(true);
 
-            realtimeChannel = supabaseClient
-                .channel('jelajah-okutimur-realtime')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, () => {
-                    fetchCloudSnapshot(false);
-                })
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, () => {
-                    fetchCloudSnapshot(false);
-                })
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, () => {
-                    fetchCloudSnapshot(false);
-                })
-                .subscribe((status) => {
-                    if (status === 'SUBSCRIBED') {
-                        setCloudBadge('live', 'Realtime');
-                    }
-                });
+            if (isWebSocketRestrictedEnv()) {
+                setCloudBadge('live', 'Sinkron Otomatis');
+                startCloudPollingFallback(7000);
+                return;
+            }
+
+            try {
+                realtimeChannel = supabaseClient
+                    .channel('jelajah-okutimur-realtime')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'news' }, applyRealtimeNewsPayload)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, applyRealtimeCommentPayload)
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_config' }, applyRealtimeConfigPayload)
+                    .subscribe((status) => {
+                        if (status === 'SUBSCRIBED') {
+                            setCloudBadge('live', 'Realtime');
+                        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                            setCloudBadge('warn', 'Sinkron Otomatis');
+                            startCloudPollingFallback(8000);
+                            fetchCloudSnapshot(false);
+                        }
+                    });
+            } catch (err) {
+                setCloudBadge('live', 'Sinkron Otomatis');
+                startCloudPollingFallback(8000);
+            }
         }
 
         function syncUrlLocation(options = {}) {
@@ -972,6 +1179,8 @@
             } catch (e) {
                 setFontScale('md', false);
             }
+
+            sortNewsDesc();
         }
 
         function saveState() {
@@ -1300,10 +1509,15 @@
             const art = newsList.find(n => Number(n.id) === Number(id));
             if (!art) return;
 
-            currentArticleId = Number(art.id);
-            art.views = Number(art.views || 0) + 1;
-            saveState();
-            upsertArticleToCloud(art);
+            const numericId = Number(art.id);
+            currentArticleId = numericId;
+
+            if (!viewedInSession.has(numericId)) {
+                viewedInSession.add(numericId);
+                art.views = Number(art.views || 0) + 1;
+                saveState();
+                upsertArticleToCloud(art);
+            }
 
             document.getElementById('portalHomeView').classList.add('hidden');
             document.getElementById('articleReaderView').classList.remove('hidden');
@@ -1314,7 +1528,7 @@
 
             document.getElementById('readerLocation').textContent = art.location || 'OKU Timur';
             document.getElementById('readerDate').textContent = art.date || '';
-            document.getElementById('readerViews').textContent = `${art.views} kali dibaca`;
+            document.getElementById('readerViews').textContent = `${Number(art.views || 0)} kali dibaca`;
             document.getElementById('readerTitle').textContent = art.title || '';
 
             const img = document.getElementById('readerImage');
@@ -1322,7 +1536,7 @@
             img.alt = art.title || '';
 
             document.getElementById('readerBody').innerHTML = sanitizeBodyHtml(art.content || art.summary || '');
-            renderReaderComments(currentArticleId);
+            renderReaderComments(numericId);
             syncUrlLocation();
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -1391,7 +1605,7 @@
             });
 
             const newComment = {
-                id: Date.now(),
+                id: generateUniqueId(),
                 author,
                 text,
                 time: timeLabel
@@ -1425,6 +1639,92 @@
                 } catch (e) {}
                 syncUrlLocation();
             }
+        }
+
+        function openPortalPreview(fromDraft = false) {
+            const modal = document.getElementById('previewModal');
+            const badge = document.getElementById('previewBadgeLabel');
+            const heading = document.getElementById('previewModalHeading');
+            const container = document.getElementById('previewModalContent');
+            if (!modal || !container) return;
+
+            const draftTitle = (document.getElementById('adminTitleInput')?.value || '').trim();
+            const draftBody = (document.getElementById('adminBodyInput')?.value || '').trim();
+
+            if (fromDraft && (draftTitle || draftBody)) {
+                const draftCat = document.getElementById('adminCategoryInput')?.value || 'Budaya';
+                const draftLoc = (document.getElementById('adminLocationInput')?.value || '').trim() || 'OKU Timur';
+                const draftDateIso = document.getElementById('adminDateInput')?.value || '';
+                const draftDate = formatShortDate(draftDateIso) || 'Hari ini';
+                const draftImg = (document.getElementById('adminImageInput')?.value || '').trim()
+                    || 'https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur';
+
+                if (badge) badge.textContent = 'Pratinjau Draf Artikel';
+                if (heading) heading.textContent = draftTitle || 'Judul Berita Belum Diisi';
+
+                container.innerHTML = `
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <span class="px-3 py-1 rounded-full font-bold text-white ${getCategoryColor(draftCat)}">${escapeHtml(draftCat)}</span>
+                        <span class="text-slate-500 dark:text-slate-400 font-medium">${escapeHtml(draftLoc)}</span>
+                        <span>•</span>
+                        <span class="text-slate-500 dark:text-slate-400">${escapeHtml(draftDate)}</span>
+                    </div>
+                    <div class="rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 aspect-[16/9]">
+                        <img src="${draftImg}" alt="${escapeHtml(draftTitle)}"
+                            onerror="this.src='https://placehold.co/960x520/0f172a/ffffff?text=Jelajah+OKU+Timur'"
+                            class="w-full h-full object-cover">
+                    </div>
+                    <div class="article-body text-slate-700 dark:text-slate-200">
+                        ${sanitizeBodyHtml(draftBody || 'Belum ada isi berita untuk ditampilkan.')}
+                    </div>
+                `;
+            } else {
+                const sampleList = newsList.slice(0, 6);
+                if (badge) badge.textContent = 'Pratinjau Beranda & Berita';
+                if (heading) heading.textContent = portalConfig.heroTitle || 'Jelajah OKU Timur';
+
+                container.innerHTML = `
+                    <div class="rounded-2xl bg-gradient-to-r from-blue-900 via-slate-900 to-blue-950 text-white p-5 sm:p-6">
+                        <p class="text-xs font-bold uppercase tracking-wider text-amber-300 mb-1">Portal Berita</p>
+                        <h3 class="font-display font-extrabold text-xl sm:text-2xl mb-1">${escapeHtml(portalConfig.heroTitle)}</h3>
+                        <p class="text-xs sm:text-sm text-slate-200">${escapeHtml(portalConfig.heroSubtitle)}</p>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        ${sampleList.map(item => {
+                            const thumb = item.image || 'https://placehold.co/700x420/0f172a/ffffff?text=Jelajah+OKU+Timur';
+                            return `
+                                <div class="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/70 dark:bg-slate-900/60 flex flex-col">
+                                    <img src="${thumb}" alt="${escapeHtml(item.title)}"
+                                        onerror="this.src='https://placehold.co/700x420/0f172a/ffffff?text=Jelajah+OKU+Timur'"
+                                        class="w-full h-36 object-cover bg-slate-200 dark:bg-slate-800">
+                                    <div class="p-3.5 flex-1 flex flex-col justify-between">
+                                        <div>
+                                            <span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold text-white ${getCategoryColor(item.category)} mb-1.5">
+                                                ${escapeHtml(item.category || 'Berita')}
+                                            </span>
+                                            <h4 class="font-display font-bold text-sm text-slate-900 dark:text-white line-clamp-2 mb-1">
+                                                ${escapeHtml(item.title)}
+                                            </h4>
+                                            <p class="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                                                ${escapeHtml(item.summary || '')}
+                                            </p>
+                                        </div>
+                                        <span class="mt-2.5 text-[11px] text-slate-400">${escapeHtml(item.location || 'OKU Timur')} • ${escapeHtml(item.date || '')}</span>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            }
+
+            modal.classList.remove('hidden');
+            if (window.lucide) window.lucide.createIcons();
+        }
+
+        function closePortalPreview() {
+            const modal = document.getElementById('previewModal');
+            if (modal) modal.classList.add('hidden');
         }
 
         function handleLogoSecretTap() {
@@ -1502,16 +1802,17 @@
             const fileName = (file.name || '').toLowerCase();
             if (fileName.endsWith('.docx') && window.mammoth) {
                 const arrayBuffer = await file.arrayBuffer();
-                let extractedImageDataUrl = '';
+                let extractedImageUrl = '';
 
                 const options = {
                     convertImage: window.mammoth.images.imgElement(async (image) => {
-                        if (!extractedImageDataUrl) {
+                        if (!extractedImageUrl) {
                             try {
                                 const base64 = await image.read('base64');
                                 const contentType = image.contentType || 'image/jpeg';
                                 const rawDataUrl = `data:${contentType};base64,${base64}`;
-                                extractedImageDataUrl = await compressDataUrlImage(rawDataUrl);
+                                const compressedUrl = await compressDataUrlImage(rawDataUrl);
+                                extractedImageUrl = await uploadCompressedImageToStorageOrFallback(compressedUrl);
                             } catch (imgErr) {}
                         }
                         return { src: '' };
@@ -1524,7 +1825,7 @@
 
                 const rawHtmlOrText = (result && result.value) ? result.value : '';
                 const textOnly = htmlToEditableText(rawHtmlOrText);
-                return { text: textOnly, image: extractedImageDataUrl };
+                return { text: textOnly, image: extractedImageUrl };
             }
 
             const rawText = await new Promise((resolve, reject) => {
@@ -1596,7 +1897,7 @@
             }
         }
 
-        function compressDataUrlImage(dataUrl, maxW = 900, quality = 0.72) {
+        function compressDataUrlImage(dataUrl, maxW = 860, quality = 0.72) {
             return new Promise((resolve, reject) => {
                 const img = new Image();
                 img.onload = () => {
@@ -1612,7 +1913,29 @@
             });
         }
 
-        function compressImage(file, maxW = 900, quality = 0.72) {
+        async function uploadCompressedImageToStorageOrFallback(dataUrl) {
+            if (!isSupabaseReady() || !supabaseClient || !SUPABASE_CONFIG.STORAGE_BUCKET) {
+                return dataUrl;
+            }
+            try {
+                const res = await fetch(dataUrl);
+                const blob = await res.blob();
+                const filePath = `berita/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+                const { error } = await supabaseClient.storage
+                    .from(SUPABASE_CONFIG.STORAGE_BUCKET)
+                    .upload(filePath, blob, { contentType: 'image/jpeg', upsert: false });
+                if (error) return dataUrl;
+
+                const { data: pubData } = supabaseClient.storage
+                    .from(SUPABASE_CONFIG.STORAGE_BUCKET)
+                    .getPublicUrl(filePath);
+                return (pubData && pubData.publicUrl) ? pubData.publicUrl : dataUrl;
+            } catch (e) {
+                return dataUrl;
+            }
+        }
+
+        function compressImage(file, maxW = 860, quality = 0.72) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.onload = () => {
@@ -1627,7 +1950,9 @@
             const file = e.target.files && e.target.files[0];
             if (!file) return;
             try {
-                document.getElementById('adminImageInput').value = await compressImage(file);
+                const compressed = await compressImage(file);
+                const finalUrl = await uploadCompressedImageToStorageOrFallback(compressed);
+                document.getElementById('adminImageInput').value = finalUrl;
                 showToast('Foto siap digunakan');
             } catch (err) {
                 showToast('Gagal memuat gambar');
@@ -1673,7 +1998,7 @@
             }
 
             const createdItem = {
-                id: Date.now(),
+                id: generateUniqueId(),
                 title,
                 category,
                 date: formattedDate,
@@ -1685,6 +2010,7 @@
             };
 
             newsList.unshift(createdItem);
+            sortNewsDesc();
             saveState();
             upsertArticleToCloud(createdItem);
             renderPortal();
@@ -1782,6 +2108,16 @@
 
         window.addEventListener('hashchange', checkAdminTrigger);
         window.addEventListener('popstate', applyUrlLocation);
+        window.addEventListener('visibilitychange', () => {
+            if (!document.hidden && isSupabaseReady()) {
+                fetchCloudSnapshot(false);
+            }
+        });
+        window.addEventListener('online', () => {
+            if (isSupabaseReady()) {
+                fetchCloudSnapshot(false);
+            }
+        });
         window.addEventListener('keydown', (e) => {
             if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') {
                 e.preventDefault();
